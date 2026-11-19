@@ -68,6 +68,13 @@ Changing `graphhopper/config.yml` (profiles, custom models) needs a rebuild of t
 
 - **POIs**: click the map to add one. Select POIs in the sidebar with their check boxes (the marker turns orange).
   Use the tag filter to show a subset, or type a tag and press "Tag selected" to tag the selected POIs.
+- **Editing POIs**: **edit** on a POI (in the sidebar list or the POIs table) opens one form for its name,
+  latitude and longitude, points, state, minutes at the stop, tags (separated by commas) and notes. Pasting
+  "lat, lon" into Latitude fills both boxes. Clicking the map opens the same form for a new POI at that spot,
+  and **New POI** in the POIs table opens it empty to type a position. To move a POI, drag its marker and
+  confirm; Cancel puts it back. Moving a POI clears the line of every calculated route through it (they show
+  "not calculated" until **calc**); an imported GPX track is kept. **delete** removes a POI and that stop from
+  every route.
 - **Routes**: select POIs in the order you want to visit them, give the route a name, choose a profile
   (`car` = fastest, `fun` = curvy secondary roads, avoids motorways), and press "Create from selected POIs".
   Each route is one row with its miles, time, stops and points. Click a row to select just that route and

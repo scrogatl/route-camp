@@ -43,7 +43,7 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { askConfirm, askDecision, askText, hideUndo, showMessage, showUndo } from "./dialogs";
+import { askConfirm, askDecision, askForm, askText, hideUndo, showMessage, showUndo, type FormField } from "./dialogs";
 import {
   api,
   type ImportSummary,
@@ -53,6 +53,7 @@ import {
   type OrderSummary,
   type Plan,
   type POI,
+  type POIFields,
   type Profile,
   type Route,
 } from "./api";
@@ -220,7 +221,7 @@ function importMessage(summary: ImportSummary): string {
 function rallyImportMessage(summary: RallyImportSummary): string {
   const created = summary.created.length ? ` (${summary.created.slice(0, 10).join(", ")}${summary.created.length > 10 ? ", …" : ""})` : "";
   return [
-    `Rally CSV: ${summary.bonuses} bonus${summary.bonuses === 1 ? "" : "es"}.`,
+    `Rally CSV: ${summary.bonuses} POI${summary.bonuses === 1 ? "" : "s"}.`,
     `POIs: ${summary.pois_created} new${created}, ${summary.pois_matched} already there.`,
     `${summary.pois_updated} of those got new points or a state.`,
   ].join("\n");
@@ -385,6 +386,7 @@ function renderMarkers(): void {
     if (stop) classes.push("stop");
     else if (order) classes.push("numbered");
     const label = labelFor(poi);
+    let dragged = false; // a drag ends with a click on the marker, which must not toggle the selection
     const element = h(
       "div",
       { className: "poi-pin" },
@@ -395,25 +397,25 @@ function renderMarkers(): void {
           title: stop ? `Stop ${stop}: ${poi.name}` : order ? `Selected ${order}: ${poi.name}` : poi.name,
           onclick: (event: Event) => {
             event.stopPropagation();
-            toggleSelected(poi.id);
+            if (!dragged) toggleSelected(poi.id);
           },
         },
         stop ?? (order ? String(order) : ""),
       ),
       ...(label ? [h("span", { className: "poi-label" }, label)] : []),
     );
-    return new maplibregl.Marker({ element }).setLngLat([poi.lon, poi.lat]).addTo(map);
+    // Drag a marker to move its POI (with a confirm). A few pixels of jiggle is still a click.
+    const marker = new maplibregl.Marker({ element, draggable: true, clickTolerance: 4 }).setLngLat([poi.lon, poi.lat]);
+    marker.on("dragstart", () => (dragged = true));
+    marker.on("dragend", () => {
+      window.setTimeout(() => (dragged = false)); // after the click that ends the drag
+      void run(() => movePoi(poi, marker));
+    });
+    return marker.addTo(map);
   });
 }
 
-map.on("click", (event) =>
-  run(async () => {
-    const name = (await askText("Name for the new POI?"))?.trim();
-    if (!name) return;
-    await api.createPoi({ name, lat: event.lngLat.lat, lon: event.lngLat.lng });
-    await refresh();
-  }),
-);
+map.on("click", (event) => run(() => editPoi(null, { lat: event.lngLat.lat, lon: event.lngLat.lng })));
 
 // Frames the map on a line. Does nothing for an empty line.
 function fitTo(points: LonLat[]): void {
@@ -613,6 +615,119 @@ async function editStopMinutes(poi: POI): Promise<void> {
   await refresh();
 }
 
+// Calculated routes that stop at a POI: moving it clears their line (an imported track is kept).
+const calculatedRoutesThrough = (poiId: number): Route[] =>
+  state.routes.filter((route) => route.geometry_source === "calculated" && route.poi_ids.includes(poiId));
+
+function movedMessage(name: string, poiId: number): string {
+  const count = calculatedRoutesThrough(poiId).length;
+  return count ? `Moved "${name}". ${count} route${count === 1 ? "" : "s"} through it need${count === 1 ? "s" : ""} calc again.` : "";
+}
+
+// "34.5, -83.5" (or with a space between) pasted into the Latitude box fills both.
+const LAT_LON_PAIR = /^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/;
+
+// Reads the editor's text fields into what the API takes, or a message saying what is wrong.
+function poiFieldsFrom(values: Record<string, string>): POIFields | string {
+  const name = values.name.trim();
+  if (!name) return "A POI needs a name.";
+  if (name.length > 200) return "A name is at most 200 characters.";
+  const pair = values.lat.match(LAT_LON_PAIR);
+  const [latText, lonText] = pair ? [pair[1], pair[2]] : [values.lat.trim(), values.lon.trim()];
+  const lat = Number(latText);
+  const lon = Number(lonText);
+  if (latText === "" || !Number.isFinite(lat) || lat < -90 || lat > 90) return "Latitude is a number from -90 to 90.";
+  if (lonText === "" || !Number.isFinite(lon) || lon < -180 || lon > 180) return "Longitude is a number from -180 to 180.";
+  const scoreText = values.score.trim();
+  if (scoreText !== "" && !/^\d+$/.test(scoreText)) return "Points is a whole number, 0 or more (or blank).";
+  const minutesText = values.stop_minutes.trim();
+  const minutes = Number(minutesText);
+  if (minutesText !== "" && !(Number.isFinite(minutes) && minutes >= 0 && minutes <= 1440)) {
+    return "Minutes at the stop is a number from 0 to 1440 (or blank for the default).";
+  }
+  const stateText = values.state.trim();
+  if (stateText.length > 40) return "State is at most 40 characters.";
+  return {
+    name,
+    lat,
+    lon,
+    score: scoreText === "" ? null : Number(scoreText),
+    state: stateText || null,
+    stop_minutes: minutesText === "" ? null : minutes,
+    tags: [...new Set(values.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))],
+    notes: values.notes.trim() || null,
+  };
+}
+
+// The POI editor: every field of one POI. With no POI it makes a new one, at `at` when given
+// (a click on the map). Moving a POI clears the line of calculated routes through it.
+async function editPoi(poi: POI | null, at?: { lat: number; lon: number }): Promise<void> {
+  const coordinate = (value: number | undefined) => (value === undefined ? "" : String(Number(value.toFixed(6))));
+  const fields: FormField[] = [
+    { name: "name", label: "Name", value: poi?.name ?? "" },
+    { name: "lat", label: "Latitude", value: coordinate(poi?.lat ?? at?.lat), inputMode: "decimal",
+      hint: 'or paste "lat, lon"', half: true },
+    { name: "lon", label: "Longitude", value: coordinate(poi?.lon ?? at?.lon), inputMode: "decimal",
+      hint: "negative = west", half: true },
+    { name: "score", label: "Points", value: poi?.score == null ? "" : String(poi.score), inputMode: "numeric",
+      hint: "blank for none", half: true },
+    { name: "state", label: "State", value: poi?.state ?? "", hint: 'e.g. "GA"', half: true },
+    { name: "stop_minutes", label: "Minutes at the stop", value: poi?.stop_minutes == null ? "" : String(poi.stop_minutes),
+      inputMode: "decimal", hint: `blank uses the default (${formatMinutes(defaultStopMinutes)})` },
+    { name: "tags", label: "Tags", value: poi?.tags.join(", ") ?? "", hint: "separated by commas" },
+    { name: "notes", label: "Notes", value: poi?.notes ?? "", multiline: true },
+  ];
+  const values = await askForm(poi ? `Edit "${poi.name}"` : "New POI", fields, (input) => {
+    const parsed = poiFieldsFrom(input);
+    return typeof parsed === "string" ? parsed : null;
+  }, poi ? "Save" : "Add POI");
+  if (!values) return;
+  const fieldsIn = poiFieldsFrom(values) as POIFields;
+  // The boxes show 6 decimals; an imported POI may have more. Untouched boxes keep the stored position,
+  // so saving other fields never "moves" it by rounding (which would clear its routes' lines).
+  const positionFields = fields.filter((field) => field.name === "lat" || field.name === "lon");
+  if (poi && positionFields.every((field) => values[field.name] === field.value)) {
+    fieldsIn.lat = poi.lat;
+    fieldsIn.lon = poi.lon;
+  }
+  if (!poi) {
+    await api.createPoi(fieldsIn);
+    await refresh();
+    return;
+  }
+  const moved = fieldsIn.lat !== poi.lat || fieldsIn.lon !== poi.lon;
+  const message = moved ? movedMessage(fieldsIn.name, poi.id) : "";
+  await api.updatePoi(poi.id, fieldsIn);
+  await refresh();
+  if (message) notify(message);
+}
+
+async function deletePoi(poi: POI): Promise<void> {
+  if (!(await askConfirm(`Delete POI "${poi.name}"? Routes that use it will lose that stop.`, "Delete"))) return;
+  await api.deletePoi(poi.id);
+  state.selected = state.selected.filter((id) => id !== poi.id);
+  await refresh();
+}
+
+// Dragging a marker moves its POI, after a confirm; Cancel puts the marker back.
+async function movePoi(poi: POI, marker: maplibregl.Marker): Promise<void> {
+  const { lat, lng } = marker.getLngLat();
+  const routes = calculatedRoutesThrough(poi.id).length;
+  const question = `Move "${poi.name}" here (${lat.toFixed(5)}, ${lng.toFixed(5)})?` +
+    (routes ? `\n${routes} route${routes === 1 ? "" : "s"} through it will need calc again.` : "");
+  if (!(await askConfirm(question, "Move"))) {
+    marker.setLngLat([poi.lon, poi.lat]);
+    return;
+  }
+  try {
+    await api.updatePoi(poi.id, { lat: Number(lat.toFixed(6)), lon: Number(lng.toFixed(6)) });
+  } catch (err) {
+    marker.setLngLat([poi.lon, poi.lat]);
+    throw err;
+  }
+  await refresh();
+}
+
 // "⏱ 5" for a POI on the default, "⏱ 20" in bold for one with its own minutes; click to change.
 function stopMinutesButton(poi: POI, minutes = poi.stop_minutes ?? defaultStopMinutes): HTMLElement {
   const own = poi.stop_minutes != null;
@@ -647,17 +762,8 @@ function renderPoiItem(poi: POI): HTMLElement {
     ),
     h("span", { className: "meta", title: "Score" }, poi.score == null ? "" : String(poi.score)),
     h("button", { title: "Set the score", onclick: () => run(() => editScore(poi)) }, "score"),
-    h("button", {
-      className: "danger",
-      title: "Delete POI",
-      onclick: () =>
-        run(async () => {
-          if (!(await askConfirm(`Delete POI "${poi.name}"? Routes that use it will lose that stop.`, "Delete"))) return;
-          await api.deletePoi(poi.id);
-          state.selected = state.selected.filter((id) => id !== poi.id);
-          await refresh();
-        }),
-    }, "delete"),
+    h("button", { title: "Edit name, position, points, state, minutes, tags and notes", onclick: () => run(() => editPoi(poi)) }, "edit"),
+    h("button", { className: "danger", title: "Delete POI", onclick: () => run(() => deletePoi(poi)) }, "delete"),
   );
 }
 
@@ -1014,7 +1120,7 @@ function applyBonusList(replace: boolean): void {
   const textarea = $<HTMLTextAreaElement>("paste-text");
   const match = matchBonusList(textarea.value);
   if (!match.ids.length && !match.missing.length && !match.ambiguous.length) {
-    notify("Type or paste some bonus codes first.");
+    notify("Type or paste some POI names first.");
     return;
   }
   const base = replace ? [] : state.selected;
@@ -1027,7 +1133,7 @@ function applyBonusList(replace: boolean): void {
     !replace && added.length < match.ids.length ? `${match.ids.length - added.length} were already selected.` : "",
   ].filter(Boolean);
   if (problems.length) {
-    notify([`Selected ${added.length} of the listed bonuses.`, ...problems].join("\n"));
+    notify([`Selected ${added.length} of the listed POIs.`, ...problems].join("\n"));
   } else {
     textarea.value = ""; // everything matched; nothing left to fix
   }
@@ -1141,7 +1247,7 @@ function renderRouteTable(routeId: number): void {
       h(
         "table",
         { className: "route-table" },
-        h("thead", {}, h("tr", {}, ...["#", "Bonus", "Points", "Total", "Leg mi", "Arrive", "Stop"].map((label) => h("th", { className: label === "Bonus" ? "" : "num" }, label)))),
+        h("thead", {}, h("tr", {}, ...["#", "POI", "Points", "Total", "Leg mi", "Arrive", "Stop"].map((label) => h("th", { className: label === "POI" ? "" : "num" }, label)))),
         h("tbody", {}, ...rows),
       ),
     ),
@@ -1170,7 +1276,7 @@ async function createRouteFromSelection(): Promise<void> {
   const nameInput = $<HTMLInputElement>("route-name");
   const name = nameInput.value.trim();
   if (state.selected.length < 2) {
-    notify("Select at least two bonuses.");
+    notify("Select at least two POIs.");
     return;
   }
   if (!name) {
@@ -1207,7 +1313,7 @@ async function appendSelectionToRoute(): Promise<void> {
   }
   const added = state.selected.filter((id) => !route.poi_ids.includes(id));
   if (!added.length) {
-    notify(`"${route.name}" already has every selected bonus.`);
+    notify(`"${route.name}" already has every selected POI.`);
     return;
   }
   if (!(await confirmReplaceImported(route, "Adding stops"))) return;
@@ -1310,7 +1416,7 @@ function renderBonuses(): void {
   const allTicked = shownIds.length > 0 && shownIds.every((id) => state.selected.includes(id));
   const tickAll = h("input", {
     type: "checkbox",
-    title: allTicked ? "Unselect every bonus shown" : "Select every bonus shown",
+    title: allTicked ? "Unselect every POI shown" : "Select every POI shown",
     checked: allTicked,
     onchange: () => tickShown(!allTicked),
   });
@@ -1343,11 +1449,14 @@ function renderBonuses(): void {
         h("td", {}, ...poi.tags.map((tag) => h("span", { className: "tag-chip plain" }, tag))),
         h("td", { className: "num" }, String(counts.get(poi.id) ?? 0)),
         h("td", { className: "notes" }, poi.notes ?? ""),
+        h("td", { className: "actions" },
+          h("button", { title: `Edit ${poi.name}`, onclick: () => run(() => editPoi(poi)) }, "edit"),
+          h("button", { className: "danger", title: `Delete ${poi.name}`, onclick: () => run(() => deletePoi(poi)) }, "delete")),
       );
     }),
   );
   if (!shown.length) {
-    body.append(h("tr", {}, h("td", { colSpan: 8, className: "hint" }, state.pois.length ? "No bonuses match the filter." : "No POIs yet. Import a rally CSV or a GPX file.")));
+    body.append(h("tr", {}, h("td", { colSpan: 9, className: "hint" }, state.pois.length ? "No POIs match the filter." : "No POIs yet. Add one with New POI, click the map, or import a GPX file or rally CSV.")));
   }
 }
 
@@ -1645,7 +1754,7 @@ function renderRouteToolbar(): void {
       all(stale ? "recalc" : "calc", `Calculate the line through the stops of${several}, in order`,
         (rs) => run(() => calculateRoutes(rs)), stale ? { className: "recalc-route" } : {}),
       one("optimize", "Review a shorter stop order before saving it", (r) => run(() => optimize(r))),
-      one("table", "Table of the stops: bonus, points, miles and arrival time, to print or keep open",
+      one("table", "Table of the stops: POI, points, miles and arrival time, to print or keep open",
         (r) => showRouteTable(r.id)),
       route
         ? h("a", { className: "button", href: api.routeGpxUrl(route.id), download: "",
@@ -2054,6 +2163,7 @@ $("bonus-filter").oninput = renderBonuses;
 $("bonus-tag").onchange = renderBonuses;
 $("bonus-tick-shown").onclick = () => tickShown(true);
 $("bonus-untick-shown").onclick = () => tickShown(false);
+$("poi-new").onclick = () => run(() => editPoi(null));
 
 // Click a heading to sort by it; again to reverse. Numbers sort highest first, text A to Z; blanks last.
 for (const th of document.querySelectorAll<HTMLElement>("#bonus-table th[data-sort]")) {

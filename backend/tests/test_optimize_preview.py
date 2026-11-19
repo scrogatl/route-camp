@@ -134,3 +134,36 @@ def test_calculate_saves_each_legs_time_and_optimize_clears_them(client):
     assert sum(leg["time_s"] for leg in calculated["legs"]) == calculated["time_s"]
     assert client.post(f"/api/routes/{route['id']}/duplicate").json()["legs"] == calculated["legs"]
     assert client.post(f"/api/routes/{route['id']}/optimize").json()["route"]["legs"] is None
+
+
+def test_moving_a_poi_clears_calculated_lines_through_it(client):
+    client.app.state.graphhopper = FakeGraphHopper()
+    route, ids = _route_with_stops(client, LAT)
+    other, _ = _route_with_stops(client, LAT)
+    client.post(f"/api/routes/{route['id']}/calculate")
+    client.post(f"/api/routes/{other['id']}/calculate")
+
+    # Renaming or rescoring keeps the line; so does a "move" to the same place
+    poi = client.get(f"/api/pois/{ids[1]}").json()
+    client.patch(f"/api/pois/{ids[1]}", json={"name": "Renamed", "score": 5, "lat": poi["lat"]})
+    assert all(r["distance_m"] is not None for r in routes(client))
+
+    client.patch(f"/api/pois/{ids[1]}", json={"lat": 34.35})
+    by_id = {r["id"]: r for r in routes(client)}
+    assert by_id[route["id"]]["geometry"] is None and by_id[route["id"]]["legs"] is None
+    assert by_id[other["id"]]["distance_m"] is not None  # the other route has its own POIs
+
+
+def test_moving_a_poi_keeps_an_imported_track(client):
+    route, ids = _route_with_stops(client, LAT)
+    from app.database import SessionLocal
+    from app.models import Route as RouteModel
+
+    with SessionLocal() as session:
+        stored = session.get(RouteModel, route["id"])
+        stored.geometry = [[-83.5, 34.0], [-83.5, 34.3]]
+        stored.geometry_source = "imported"
+        session.commit()
+
+    client.patch(f"/api/pois/{ids[0]}", json={"lon": -83.6})
+    assert routes(client)[0]["geometry_source"] == "imported"

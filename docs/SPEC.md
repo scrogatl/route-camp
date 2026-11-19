@@ -85,7 +85,8 @@ All foreign keys use `ON DELETE CASCADE`. SQLite needs `PRAGMA foreign_keys=ON` 
 ### Rules
 
 - **Cache invalidation:** changing a route's stops or profile clears its cached line
-  (`Route.invalidate()`). Renaming or tagging does not.
+  (`Route.invalidate()`). Renaming or tagging does not. Moving a POI (a PATCH that changes its `lat` or
+  `lon`) clears the line of every *calculated* route that stops there; an imported track is kept.
 - **Imported tracks are protected:** a route whose `geometry_source` is `imported` (from a GPX `trk`)
   is never recalculated or reordered by accident. `calculate` and `optimize` return 409 unless called
   with `replace_imported=true`; the UI asks the user first.
@@ -126,7 +127,7 @@ All under `/api`. Interactive docs at `http://localhost:8080/docs`.
 | Method and path | Purpose |
 |---|---|
 | `GET /config` | `{map_style_url, routing_profiles: ["car","fun"]}` for the frontend |
-| `GET /pois?tag=` · `POST /pois` · `GET/PATCH/DELETE /pois/{id}` | POI CRUD; `tags: [names]`, `score` (0 or more, or null), `state` and `stop_minutes` (0 to 1440, or null) accepted on create/update. PATCH with `score: null` clears it; `stop_minutes: null` goes back to the default |
+| `GET /pois?tag=` · `POST /pois` · `GET/PATCH/DELETE /pois/{id}` | POI CRUD; `tags: [names]`, `score` (0 or more, or null), `state` and `stop_minutes` (0 to 1440, or null) accepted on create/update. PATCH with `score: null` clears it; `stop_minutes: null` goes back to the default; a new `lat`/`lon` clears calculated routes' lines |
 | `GET /routes` · `POST /routes` · `GET/PATCH/DELETE /routes/{id}` | Route CRUD; body has `name`, `profile`, `poi_ids` (ordered), `tags`. Responses add `stop_s` and `total_s` |
 | `GET /settings` · `PATCH /settings` `{stop_minutes, start_minutes}` | The default minutes at each stop (0 to 1440), and the rally start in minutes after midnight (0 to 1439, default 480 = 08:00) for the route table |
 | `POST /routes/{id}/duplicate` `{name?}` | Copies the route: stops, tags, profile, notes and cached line (an imported GPX track too). The copy is named `name`, or "<name> (copy)" without one. 201 with the new route |

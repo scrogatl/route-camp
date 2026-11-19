@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_or_404
 from app.database import get_session
-from app.models import POI, Tag
+from app.models import POI, Route, RouteStop, Tag
 from app.schemas import POIIn, POIOut, POIUpdate, poi_out
 from app.services import get_or_create_tags
 
@@ -60,10 +60,17 @@ def update_poi(poi_id: int, payload: POIUpdate, session: Session = Depends(get_s
     poi = get_or_404(session, POI, poi_id)
     data = payload.model_dump(exclude_unset=True)
     tags = data.pop("tags", None)
+    moved = any(field in data and data[field] != getattr(poi, field) for field in ("lat", "lon"))
     for field, value in data.items():
         setattr(poi, field, value)
     if tags is not None:
         poi.tags = get_or_create_tags(session, tags)
+    if moved:
+        # A calculated line no longer reaches the moved stop, so it is cleared (recalc draws it again).
+        # An imported GPX track is kept: it is the user's own line and calc asks before replacing it.
+        routes = select(Route).join(RouteStop).where(RouteStop.poi_id == poi.id, Route.geometry_source == "calculated")
+        for route in session.scalars(routes.distinct()):
+            route.invalidate()
     session.commit()
     return poi_out(poi)
 

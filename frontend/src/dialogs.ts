@@ -84,6 +84,86 @@ export function askText(message: string, initial = ""): Promise<string | null> {
   return open(message, { input: initial, cancel: true });
 }
 
+export interface FormField {
+  name: string;
+  label: string;
+  value: string;
+  hint?: string;
+  multiline?: boolean;
+  inputMode?: string; // e.g. "decimal", for a phone's number keyboard
+  half?: boolean; // half the width, so two short fields share a row
+}
+
+// A dialog with several labelled fields. Resolves with {name: value} on Save, or null on Cancel /
+// Escape. `check` runs on Save: a message it returns is shown in the dialog, which stays open so
+// nothing typed is lost.
+export function askForm(
+  title: string,
+  fields: FormField[],
+  check: (values: Record<string, string>) => string | null = () => null,
+  ok = "Save",
+): Promise<Record<string, string> | null> {
+  const box = getDialog();
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  const inputs = fields.map((field) => {
+    const input = document.createElement(field.multiline ? "textarea" : "input");
+    input.name = field.name;
+    input.value = field.value;
+    if (field.inputMode) input.inputMode = field.inputMode;
+    if (field.multiline) (input as HTMLTextAreaElement).rows = 3;
+    const label = document.createElement("label");
+    label.className = field.half ? "field half" : "field";
+    const caption = document.createElement("span");
+    caption.textContent = field.label;
+    if (field.hint) {
+      const small = document.createElement("small");
+      small.textContent = ` ${field.hint}`;
+      caption.append(small);
+    }
+    label.append(caption, input);
+    return { field, input, label };
+  });
+  const error = document.createElement("p");
+  error.className = "form-error";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = ok;
+  save.className = "primary";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  const buttons = document.createElement("div");
+  buttons.className = "dialog-buttons";
+  buttons.append(cancel, save);
+  const form = document.createElement("form");
+  form.className = "dialog-form";
+  form.append(heading, ...inputs.map(({ label }) => label), error, buttons);
+  box.replaceChildren(form);
+
+  return new Promise((resolve) => {
+    const finish = (value: Record<string, string> | null) => {
+      box.close();
+      resolve(value);
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(inputs.map(({ field, input }) => [field.name, input.value]));
+      const problem = check(values);
+      error.textContent = problem ?? "";
+      error.hidden = !problem;
+      if (problem) error.scrollIntoView({ block: "nearest" });
+      else finish(values);
+    });
+    cancel.addEventListener("click", () => finish(null));
+    box.addEventListener("cancel", () => resolve(null), { once: true }); // Escape key
+    box.showModal();
+    inputs[0]?.input.focus();
+  });
+}
+
 // Non-blocking bar at the bottom of the page, for a change that can be undone. It goes away after
 // UNDO_MS, when dismissed, when its action runs, or when hideUndo() is called (the app calls that
 // before every change, so an old undo can't reverse a newer one).

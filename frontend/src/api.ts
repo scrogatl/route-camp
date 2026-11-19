@@ -35,6 +35,9 @@ export interface POI {
   tags: string[];
 }
 
+// What a POI is created or updated with: everything but its id.
+export type POIFields = Omit<POI, "id">;
+
 export interface RouteLeg {
   distance_m: number;
   time_s: number; // driving time
@@ -153,11 +156,10 @@ export const api = {
   config: () => request<ClientConfig>("/config"),
 
   listPois: () => request<POI[]>("/pois"),
-  createPoi: (poi: { name: string; lat: number; lon: number; tags?: string[] }) =>
-    request<POI>("/pois", send("POST", poi)),
+  createPoi: (poi: POIFields) => request<POI>("/pois", send("POST", poi)),
   settings: () => request<AppSettings>("/settings"),
   updateSettings: (patch: Partial<AppSettings>) => request<AppSettings>("/settings", send("PATCH", patch)),
-  updatePoi: (id: number, patch: Partial<Pick<POI, "score" | "stop_minutes">>) => request<POI>(`/pois/${id}`, send("PATCH", patch)),
+  updatePoi: (id: number, patch: Partial<POIFields>) => request<POI>(`/pois/${id}`, send("PATCH", patch)),
   deletePoi: (id: number) => request<void>(`/pois/${id}`, send("DELETE")),
 
   listRoutes: () => request<Route[]>("/routes"),
