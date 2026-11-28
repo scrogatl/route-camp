@@ -342,6 +342,31 @@ const map = new maplibregl.Map({
   zoom: 6,
 });
 
+// Map controls, top left (the labels box is top right): zoom in / out, a compass that shows the bearing and
+// turns the map back to north up (and flat) when clicked, fit to the POIs on the map, and full screen.
+// Right-drag (or ctrl-drag) rotates and tilts the map; the compass undoes it. Scale bar in miles, bottom left.
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
+map.addControl(
+  {
+    onAdd: () =>
+      h("div", { className: "maplibregl-ctrl maplibregl-ctrl-group" },
+        h("button", {
+          type: "button",
+          className: "map-fit",
+          title: "Fit the map to the POIs on it",
+          "aria-label": "Fit the map to the POIs on it",
+          onclick: () => {
+            const stops = stopLabels();
+            fitTo(state.pois.filter((poi) => isPoiOnMap(poi, stops)).map((poi): LonLat => [poi.lon, poi.lat]));
+          },
+        }, "⤢")),
+    onRemove: () => undefined,
+  },
+  "top-left",
+);
+map.addControl(new maplibregl.FullscreenControl(), "top-left");
+map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "bottom-left");
+
 // The route layer is added once the style is ready. Not awaited, so a slow or failing basemap
 // style never blocks the sidebar and markers.
 let pendingRoute: Route | null = null;
@@ -467,7 +492,7 @@ function fitTo(points: LonLat[]): void {
   if (points.length === 0) return;
   const [first, ...rest] = points;
   const bounds = rest.reduce((box, point) => box.extend(point), new maplibregl.LngLatBounds(first, first));
-  map.fitBounds(bounds, { padding: 60 });
+  map.fitBounds(bounds, { padding: 60, maxZoom: 14 }); // a single point would otherwise zoom all the way in
 }
 
 // Drawing a route also makes it the only selected route, for the Routes toolbar.

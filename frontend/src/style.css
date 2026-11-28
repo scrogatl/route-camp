@@ -381,6 +381,8 @@ button.folder-action { font-size: 11px; padding: 0 6px; margin: 0; }
   font-size: 12px;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
 }
+/* Fit button in MapLibre's control group, the size of its zoom buttons. */
+.maplibregl-ctrl-group button.map-fit { font-size: 18px; line-height: 1; color: #333; }
 #label-control label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
 #label-control select { width: auto; margin: 0; padding: 2px 4px; }
 

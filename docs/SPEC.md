@@ -344,6 +344,12 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
 - **POIs:** markers on the map (18 px, white ring; selected POIs are orange and numbered by their place in the selection); click
   the map to add a POI (asks for a name); select POIs in a folder (selection order is route order); click a name
   to fly to it; tag the selected POIs; delete.
+- **Map controls** (top left; the labels box is top right): MapLibre's zoom + / − and compass (it shows
+  the bearing and tilt, and a click turns the map back to north up and flat; right-drag or ctrl-drag
+  rotates and tilts), a **fit** button (⤢) that frames the POIs on the map, so "only" on a folder and
+  then fit zooms to that folder, and full screen. A scale bar in miles sits bottom left. `fitTo()` stops
+  at zoom 14 so a single point doesn't zoom all the way in. In the desktop app's browser pane, MapLibre's
+  animations (the compass reset, fit) stall while the pane is hidden; show the pane to test them.
 - **Map labels:** a "Map labels" control at the top right of the map chooses name (the default,
   since imported names already end in their score), score, both or none, stored in `localStorage` under `route-camp.labels`. Labels are DOM elements inside
   each marker, shown from zoom 9 (`LABEL_MIN_ZOOM`); a white text halo keeps them legible on the basemap.
@@ -511,4 +517,4 @@ A sensible order, each step testable on its own:
   added plans UI, track import, de-dup and the nginx build; then in-page dialogs and Clear map. Later
   the rally-route-finder look, the POI table, the ordered Selected card and rally CSV import.
   Then time at each stop: a default for all stops and a POI's own minutes. Then POI folders shown on or
-  hidden from the map.
+  hidden from the map. Then "POI" instead of "bonus" everywhere, and map controls.
