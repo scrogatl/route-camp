@@ -35,7 +35,7 @@ browser ──► frontend (nginx :80, published on host :5173)
                                        ├─ SQLite file in ./data/db (SQLAlchemy; Postgres-ready)
                                        ├─ HTTP ──► graphhopper (:8989, admin :8990)
                                        │             └─ graph built from the chosen regions in ./data/osm
-                                       └─ ./data/routing (shared with graphhopper): wanted.json, custom.json, status.json
+                                       └─ ./data/routing (shared with graphhopper): wanted.json, custom.json, status.json, served.json
 ```
 
 - All three services are in `docker-compose.yml`. Startup order: `graphhopper`, then `backend`, then
@@ -243,6 +243,10 @@ one state to the next. GraphHopper loads one graph at a time and imports one OSM
   - `status.json` (router writes): `{state, message, serving, serving_names, wanted, updated_at}`, state
     one of starting, downloading, merging, building, ready, error. `serving` and `wanted` are region ids,
     sorted and joined by `+`.
+  - `served.json` (router writes): `{key, names, input}` of the set last served. When the router (re)starts
+    it serves that set at once if its graph is still in the cache, then builds anything newly chosen.
+    Before this, a restart left routing off until the chosen set was built (7 minutes for Georgia +
+    Tennessee, November 2026).
 - The router checks `wanted.json` every 5 s. For a new set it downloads each missing region to
   `data/osm/<id>-latest.osm.pbf` (via a `.part` file), joins several with `osmium merge` and then
   `osmium time-filter` into `data/osm/merged-<ids>.osm.pbf`, and imports the graph into `data/graph-cache/<ids>` (via `<ids>.part`,

@@ -15,7 +15,8 @@
 # several into one extract with osmium, and builds a graph for that set in $CACHE/<ids joined by +>. The
 # graph being served keeps answering until the new one is built; then the server restarts on it (about
 # half a minute without routing). A set built before is reused, so switching back needs no build.
-# Progress goes to $ROUTING/status.json, which the UI shows.
+# Progress goes to $ROUTING/status.json, which the UI shows. The set being served is kept in
+# $ROUTING/served.json, so after a restart routing comes back on it at once, before any pending build.
 set -u
 
 ROUTING=/data/routing
@@ -26,6 +27,7 @@ GH=/graphhopper/graphhopper.sh
 WANTED=$ROUTING/wanted.json
 STATUS=$ROUTING/status.json
 BUILD_LOG=$ROUTING/build.log
+SERVED=$ROUTING/served.json # the set last served, so a restart can serve it at once
 
 server_pid=""
 serving=""        # set key of the graph being served, e.g. "florida+georgia"
@@ -141,6 +143,7 @@ build() {
   start_server "$input" "$graph"
   if wait_healthy; then
     serving=$key serving_names=$names serving_input=$input
+    save_served
     status ready "Routing uses $names."
     return 0
   fi
@@ -153,10 +156,34 @@ build() {
   return 1
 }
 
+save_served() {
+  jq -n --arg key "$serving" --arg names "$serving_names" --arg input "$serving_input" \
+    '{key: $key, names: $names, input: $input}' > "$SERVED.tmp" && mv "$SERVED.tmp" "$SERVED"
+}
+
+# On start, serve the set that was served before (if its graph is still there) while anything newly
+# chosen is built, rather than leaving routing off until that build is done.
+restore_served() {
+  local key names input
+  key=$(jq -r '.key // ""' "$SERVED" 2>/dev/null)
+  names=$(jq -r '.names // ""' "$SERVED" 2>/dev/null)
+  input=$(jq -r '.input // ""' "$SERVED" 2>/dev/null)
+  [ -n "$key" ] && [ -d "$CACHE/$key" ] && [ -s "$input" ] || return 0
+  status starting "Starting routing on $names."
+  start_server "$input" "$CACHE/$key"
+  if wait_healthy; then
+    serving=$key serving_names=$names serving_input=$input
+    status ready "Routing uses $names."
+  else
+    stop_server
+  fi
+}
+
 trap 'stop_server; exit 0' TERM INT
 
 seed_wanted
 status starting "Starting routing."
+restore_served
 while true; do
   key=$(wanted_key)
   attempt="$key $(requested_at)"
