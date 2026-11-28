@@ -119,7 +119,7 @@ export interface ImportSummary {
 }
 
 export interface RallyImportSummary {
-  bonuses: number;
+  rows: number; // POIs in the file
   pois_created: number;
   pois_matched: number;
   pois_updated: number;

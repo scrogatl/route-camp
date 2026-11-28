@@ -231,7 +231,7 @@ class ImportSummaryOut(BaseModel):
 
 
 class RallyImportOut(BaseModel):
-    bonuses: int  # rows in the file
+    rows: int  # rows in the file
     pois_created: int
     pois_matched: int
     pois_updated: int  # matched POIs whose points or state changed

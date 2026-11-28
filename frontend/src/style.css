@@ -443,7 +443,7 @@ button.add-tag { font-size: 11px; padding: 0 6px; margin: 0; }
 /* Anything hidden stays hidden, whatever display a rule above gives it (the views rely on this). */
 [hidden] { display: none !important; }
 
-/* Map / Bonuses switch in the header. */
+/* Map / POIs switch in the header. */
 .view-tabs { display: flex; gap: 0; margin-left: auto; }
 .view-tabs button { margin: 0; border-radius: 0; padding: 5px 16px; }
 .view-tabs button:first-child { border-radius: 6px 0 0 6px; }
@@ -460,7 +460,7 @@ button.add-tag { font-size: 11px; padding: 0 6px; margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Selected: the ticked bonuses in route order, with a drag handle and ↑ / ↓ / × on each. */
+/* Selected: the ticked POIs in route order, with a drag handle and ↑ / ↓ / × on each. */
 #selected-list { margin: 4px 0; padding: 0; list-style: none; user-select: none; }
 li.selected-item {
   display: flex;
@@ -479,16 +479,16 @@ li.dragging .drag-handle { cursor: grabbing; }
 .append-row { margin-top: 8px; }
 .append-row select { flex: 1; min-width: 0; }
 
-/* Bonuses view: the table, with the Selected card beside it (below it on narrow screens). */
-#bonuses-view { flex: 1; min-width: 0; overflow-y: auto; padding: 16px; }
-.bonus-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 16px; align-items: start; max-width: 1600px; margin: 0 auto; }
-.bonus-layout .card { margin-bottom: 0; }
-#bonus-side { position: sticky; top: 0; }
-@media (max-width: 1000px) { .bonus-layout { grid-template-columns: minmax(0, 1fr); } #bonus-side { position: static; } }
-.bonus-card h1 { font-size: 22px; margin: 0 0 4px; }
-.bonus-filters { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(140px, 1fr) auto; gap: 12px; align-items: end; margin: 8px 0 12px; }
-.bonus-filters .actions { margin: 0; }
-@media (max-width: 700px) { .bonus-filters { grid-template-columns: minmax(0, 1fr); } }
+/* POIs view: the table, with the Selected card beside it (below it on narrow screens). */
+#pois-view { flex: 1; min-width: 0; overflow-y: auto; padding: 16px; }
+.poi-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 16px; align-items: start; max-width: 1600px; margin: 0 auto; }
+.poi-layout .card { margin-bottom: 0; }
+#poi-side { position: sticky; top: 0; }
+@media (max-width: 1000px) { .poi-layout { grid-template-columns: minmax(0, 1fr); } #poi-side { position: static; } }
+.poi-card h1 { font-size: 22px; margin: 0 0 4px; }
+.poi-filters { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(140px, 1fr) auto; gap: 12px; align-items: end; margin: 8px 0 12px; }
+.poi-filters .actions { margin: 0; }
+@media (max-width: 700px) { .poi-filters { grid-template-columns: minmax(0, 1fr); } }
 
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -502,7 +502,7 @@ table.sortable th[aria-sort="descending"]::after { content: " ▼"; opacity: 1; 
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 th.tick, td.tick { width: 2em; }
 td.notes { color: var(--muted); font-size: 13px; min-width: 10em; }
-#bonus-table tr.selected td { background: color-mix(in srgb, var(--orange) 9%, transparent); }
+#poi-table tr.selected td { background: color-mix(in srgb, var(--orange) 9%, transparent); }
 button.link { background: none; border: 0; padding: 0; margin: 0; font-weight: 600; color: var(--text); text-align: left; }
 button.link:hover { background: none; color: var(--accent); text-decoration: underline; }
 .order-badge {
@@ -528,14 +528,14 @@ ol.route-stops { user-select: none; }
 ol.route-stops li.dragging { background: var(--accent-soft); outline: 1px dashed var(--accent); }
 ol.route-stops li button:not(.position) { padding: 0 6px; margin: 0; }
 
-/* Minutes at a stop: muted on the default, bold orange when the bonus has its own. */
+/* Minutes at a stop: muted on the default, bold orange when the POI has its own. */
 button.stop-minutes { background: none; border: 0; margin: 0; padding: 0 4px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 button.stop-minutes:hover { background: none; color: var(--accent); text-decoration: underline; }
 button.stop-minutes.own { color: var(--orange); font-weight: 700; }
 ol.route-stops li button.stop-minutes { padding: 0 4px; }
 .stop-default input { width: 6em; }
 
-/* Typed or pasted list of bonuses, in the Selected card. */
+/* Typed or pasted list of POIs, in the Selected card. */
 #paste-list { margin: 6px 0; }
 #paste-list > summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 13px; }
 textarea {

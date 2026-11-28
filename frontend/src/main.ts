@@ -120,7 +120,7 @@ const formatMiles = (metres: number): string => `${(metres / 1609.344).toFixed(1
 
 const formatPoints = (points: number): string => points.toLocaleString("en-US");
 
-// Points for a set of stops. Each bonus counts once, so Rally HQ at both ends (or a bonus on two routes) isn't doubled.
+// Points for a set of stops. Each POI counts once, so Rally HQ at both ends (or a POI on two routes) isn't doubled.
 function pointsFor(poiIds: number[]): number {
   return [...new Set(poiIds)].reduce((sum, id) => sum + (state.pois.find((p) => p.id === id)?.score ?? 0), 0);
 }
@@ -221,7 +221,7 @@ function importMessage(summary: ImportSummary): string {
 function rallyImportMessage(summary: RallyImportSummary): string {
   const created = summary.created.length ? ` (${summary.created.slice(0, 10).join(", ")}${summary.created.length > 10 ? ", …" : ""})` : "";
   return [
-    `Rally CSV: ${summary.bonuses} POI${summary.bonuses === 1 ? "" : "s"}.`,
+    `Rally CSV: ${summary.rows} POI${summary.rows === 1 ? "" : "s"}.`,
     `POIs: ${summary.pois_created} new${created}, ${summary.pois_matched} already there.`,
     `${summary.pois_updated} of those got new points or a state.`,
   ].join("\n");
@@ -623,13 +623,13 @@ function toggleSelected(poiId: number): void {
 }
 
 // Everything that shows the selection: POI list, "add selected (N)" on expanded routes, markers, the
-// Selected list and the Bonuses table. They all read state.selected, so ticking anywhere shows everywhere.
+// Selected list and the POI table. They all read state.selected, so ticking anywhere shows everywhere.
 function renderSelection(): void {
   renderPois();
   renderRoutes();
   renderMarkers();
   renderSelected();
-  renderBonuses();
+  renderPoiTable();
 }
 
 // Sets or clears a POI's score. Blank clears it; anything else must be a whole number of zero or more.
@@ -1009,7 +1009,7 @@ function renderPois(): void {
   renderFolders($("poi-list"), "poi", state.pois, renderPoiItem, renderPois, poiFolderActions, poiFolderLead);
 }
 
-// --- Selected: the ticked bonuses, in the order the route will take -------------
+// --- Selected: the ticked POIs, in the order the route will take -------------
 
 function selectedPois(): POI[] {
   return state.selected
@@ -1038,7 +1038,7 @@ function startDrag(event: PointerEvent, item: HTMLElement, onDrop: (keys: string
   const list = item.parentElement as HTMLElement;
   const before = [...list.children].map((el) => (el as HTMLElement).dataset.key ?? "");
   // Near the top or bottom edge of the scrolling panel, scroll it so a row can go anywhere in a long list.
-  const scroller = item.closest<HTMLElement>("#sidebar, #bonuses-view");
+  const scroller = item.closest<HTMLElement>("#sidebar, #pois-view");
   event.preventDefault();
   item.classList.add("dragging");
   document.body.classList.add("reordering");
@@ -1180,7 +1180,7 @@ interface ListMatch {
 // Reads a list in route order. Pieces are split on new lines, commas, semicolons, tabs and arrows; within
 // a piece, words are matched greedily, longest first, so "Rally HQ Warner Robins ABAC BLHD" on one line
 // still finds the multi-word name and the two codes.
-function matchBonusList(text: string): ListMatch {
+function matchPoiList(text: string): ListMatch {
   const result: ListMatch = { ids: [], missing: [], ambiguous: [], repeated: [] };
   const add = (poi: POI, label: string) => {
     if (result.ids.includes(poi.id)) result.repeated.push(label);
@@ -1203,9 +1203,9 @@ function matchBonusList(text: string): ListMatch {
   return result;
 }
 
-function applyBonusList(replace: boolean): void {
+function applyPoiList(replace: boolean): void {
   const textarea = $<HTMLTextAreaElement>("paste-text");
-  const match = matchBonusList(textarea.value);
+  const match = matchPoiList(textarea.value);
   if (!match.ids.length && !match.missing.length && !match.ambiguous.length) {
     notify("Type or paste some POI names first.");
     return;
@@ -1412,10 +1412,10 @@ async function appendSelectionToRoute(): Promise<void> {
   revealRoute(route.id);
 }
 
-// --- Bonuses table ----------------------------------------------------------
+// --- POI table ----------------------------------------------------------
 
 type SortKey = "name" | "score" | "state" | "stop" | "tags" | "routes" | "notes";
-const SORT_KEY = "route-camp.bonus-sort";
+const SORT_KEY = "route-camp.poi-sort";
 const NUMERIC_SORT: SortKey[] = ["score", "stop", "routes"];
 const UNTAGGED_FILTER = "\u0000untagged"; // the Tag filter's "Untagged" option; no tag can be named this
 
@@ -1431,7 +1431,7 @@ function loadSort(): { key: SortKey; descending: boolean } {
   return { key: "name", descending: false };
 }
 
-let bonusSort = loadSort();
+let poiSort = loadSort();
 
 function routeCounts(): Map<number, number> {
   const counts = new Map<number, number>();
@@ -1442,9 +1442,9 @@ function routeCounts(): Map<number, number> {
 }
 
 // The POIs the filter box and tag picker let through.
-function shownBonuses(): POI[] {
-  const text = $<HTMLInputElement>("bonus-filter").value.trim().toLowerCase();
-  const tag = $<HTMLSelectElement>("bonus-tag").value;
+function shownPois(): POI[] {
+  const text = $<HTMLInputElement>("poi-filter").value.trim().toLowerCase();
+  const tag = $<HTMLSelectElement>("poi-tag").value;
   return state.pois.filter((poi) => {
     if (tag === UNTAGGED_FILTER ? poi.tags.length > 0 : tag && !poi.tags.includes(tag)) return false;
     if (!text) return true;
@@ -1464,8 +1464,8 @@ function sortValue(poi: POI, key: SortKey, counts: Map<number, number>): string 
   }
 }
 
-function sortBonuses(pois: POI[], counts: Map<number, number>): POI[] {
-  const { key, descending } = bonusSort;
+function sortPois(pois: POI[], counts: Map<number, number>): POI[] {
+  const { key, descending } = poiSort;
   return pois.slice().sort((a, b) => {
     const x = sortValue(a, key, counts);
     const y = sortValue(b, key, counts);
@@ -1478,7 +1478,7 @@ function sortBonuses(pois: POI[], counts: Map<number, number>): POI[] {
 }
 
 function renderTagFilter(): void {
-  const picker = $<HTMLSelectElement>("bonus-tag");
+  const picker = $<HTMLSelectElement>("poi-tag");
   const current = picker.value;
   const tags = [...new Set(state.pois.flatMap((poi) => poi.tags))].sort();
   picker.replaceChildren(
@@ -1489,14 +1489,14 @@ function renderTagFilter(): void {
   picker.value = tags.includes(current) || current === UNTAGGED_FILTER ? current : "";
 }
 
-function renderBonuses(): void {
+function renderPoiTable(): void {
   renderTagFilter();
   const counts = routeCounts();
-  const shown = sortBonuses(shownBonuses(), counts);
-  $("bonus-total").textContent = `${selectionTotals()} · showing ${shown.length} of ${state.pois.length}`;
+  const shown = sortPois(shownPois(), counts);
+  $("poi-total").textContent = `${selectionTotals()} · showing ${shown.length} of ${state.pois.length}`;
 
-  for (const th of document.querySelectorAll<HTMLElement>("#bonus-table th[data-sort]")) {
-    if (th.dataset.sort === bonusSort.key) th.setAttribute("aria-sort", bonusSort.descending ? "descending" : "ascending");
+  for (const th of document.querySelectorAll<HTMLElement>("#poi-table th[data-sort]")) {
+    if (th.dataset.sort === poiSort.key) th.setAttribute("aria-sort", poiSort.descending ? "descending" : "ascending");
     else th.removeAttribute("aria-sort");
   }
   const shownIds = shown.map((poi) => poi.id);
@@ -1507,9 +1507,9 @@ function renderBonuses(): void {
     checked: allTicked,
     onchange: () => tickShown(!allTicked),
   });
-  document.querySelector("#bonus-table th.tick")?.replaceChildren(tickAll);
+  document.querySelector("#poi-table th.tick")?.replaceChildren(tickAll);
 
-  const body = document.querySelector("#bonus-table tbody") as HTMLElement;
+  const body = document.querySelector("#poi-table tbody") as HTMLElement;
   body.replaceChildren(
     ...shown.map((poi) => {
       const order = state.selected.indexOf(poi.id) + 1;
@@ -1547,29 +1547,29 @@ function renderBonuses(): void {
   }
 }
 
-// Ticks (after the current selection, in the table's order) or unticks every bonus the filter shows.
+// Ticks (after the current selection, in the table's order) or unticks every POI the filter shows.
 function tickShown(tick: boolean): void {
-  const ids = sortBonuses(shownBonuses(), routeCounts()).map((poi) => poi.id);
+  const ids = sortPois(shownPois(), routeCounts()).map((poi) => poi.id);
   setSelectedOrder(tick
     ? [...state.selected, ...ids.filter((id) => !state.selected.includes(id))]
     : state.selected.filter((id) => !ids.includes(id)));
 }
 
-// --- Views: map or the Bonuses table ---------------------------------------
+// --- Views: map or the POI table ---------------------------------------
 
-type View = "map" | "bonuses";
+type View = "map" | "pois";
 const VIEW_KEY = "route-camp.view";
 
 function setView(view: View): void {
-  const bonuses = view === "bonuses";
-  $("bonuses-view").hidden = !bonuses;
-  for (const id of ["sidebar", "sidebar-resizer", "map-view"]) $(id).hidden = bonuses;
+  const table = view === "pois";
+  $("pois-view").hidden = !table;
+  for (const id of ["sidebar", "sidebar-resizer", "map-view"]) $(id).hidden = table;
   // The Selected card goes with the view: beside the table, or back in the sidebar.
-  $(bonuses ? "bonus-side" : "selected-slot").append($("selected-card"));
+  $(table ? "poi-side" : "selected-slot").append($("selected-card"));
   for (const tab of document.querySelectorAll<HTMLButtonElement>(".view-tabs button")) {
     tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
   }
-  if (!bonuses) map.resize(); // the map was hidden, so its size is stale
+  if (!table) map.resize(); // the map was hidden, so its size is stale
   try {
     localStorage.setItem(VIEW_KEY, view);
   } catch {
@@ -2123,7 +2123,7 @@ async function refresh(): Promise<void> {
   renderPlans();
   renderMarkers();
   renderSelected();
-  renderBonuses();
+  renderPoiTable();
 }
 
 // --- Wire up controls -------------------------------------------------------
@@ -2240,31 +2240,31 @@ $("tag-selected").onclick = () =>
 $("route-create").onclick = () => run(createRouteFromSelection);
 $("append-selected").onclick = () => run(appendSelectionToRoute);
 $("selected-clear").onclick = () => setSelectedOrder([]);
-$("paste-set").onclick = () => applyBonusList(true);
-$("paste-add").onclick = () => applyBonusList(false);
+$("paste-set").onclick = () => applyPoiList(true);
+$("paste-add").onclick = () => applyPoiList(false);
 
 for (const tab of document.querySelectorAll<HTMLButtonElement>(".view-tabs button")) {
-  tab.onclick = () => setView(tab.dataset.view === "bonuses" ? "bonuses" : "map");
+  tab.onclick = () => setView(tab.dataset.view === "pois" ? "pois" : "map");
 }
-$("bonus-filter").oninput = renderBonuses;
-$("bonus-tag").onchange = renderBonuses;
-$("bonus-tick-shown").onclick = () => tickShown(true);
-$("bonus-untick-shown").onclick = () => tickShown(false);
+$("poi-filter").oninput = renderPoiTable;
+$("poi-tag").onchange = renderPoiTable;
+$("poi-tick-shown").onclick = () => tickShown(true);
+$("poi-untick-shown").onclick = () => tickShown(false);
 $("poi-new").onclick = () => run(() => editPoi(null));
 
 // Click a heading to sort by it; again to reverse. Numbers sort highest first, text A to Z; blanks last.
-for (const th of document.querySelectorAll<HTMLElement>("#bonus-table th[data-sort]")) {
+for (const th of document.querySelectorAll<HTMLElement>("#poi-table th[data-sort]")) {
   const key = th.dataset.sort as SortKey;
   const sortBy = () => {
-    bonusSort = bonusSort.key === key
-      ? { key, descending: !bonusSort.descending }
+    poiSort = poiSort.key === key
+      ? { key, descending: !poiSort.descending }
       : { key, descending: NUMERIC_SORT.includes(key) };
     try {
-      localStorage.setItem(SORT_KEY, JSON.stringify(bonusSort));
+      localStorage.setItem(SORT_KEY, JSON.stringify(poiSort));
     } catch {
       // Not stored; the sort still applies to this page view.
     }
-    renderBonuses();
+    renderPoiTable();
   };
   th.tabIndex = 0;
   th.title = "Sort by this column";
@@ -2278,7 +2278,7 @@ for (const th of document.querySelectorAll<HTMLElement>("#bonus-table th[data-so
 }
 
 try {
-  if (localStorage.getItem(VIEW_KEY) === "bonuses") setView("bonuses");
+  if (localStorage.getItem(VIEW_KEY) === "pois") setView("pois");
 } catch {
   // Storage unavailable: start on the map.
 }
@@ -2313,7 +2313,7 @@ $("gpx-import").onclick = () =>
       notify("Choose a .gpx or rally .csv file first.");
       return;
     }
-    // A .csv is a rally bonus list (code, lat, lon, points, state); anything else is read as GPX.
+    // A .csv is a rally POI list (code, lat, lon, points, state); anything else is read as GPX.
     const rally = file.name.toLowerCase().endsWith(".csv");
     const message = rally ? rallyImportMessage(await api.importRally(file)) : importMessage(await api.importGpx(file));
     input.value = "";

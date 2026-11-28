@@ -37,7 +37,7 @@
       <span class="tagline">POIs, routes and plans on real roads. Export to Garmin as GPX.</span>
       <nav class="view-tabs" aria-label="View">
         <button id="view-map" data-view="map" aria-pressed="true">Map</button>
-        <button id="view-bonuses" data-view="bonuses" aria-pressed="false">POIs</button>
+        <button id="view-pois" data-view="pois" aria-pressed="false">POIs</button>
       </nav>
     </header>
     <div id="app">
@@ -141,26 +141,26 @@
           </label>
         </div>
       </div>
-      <main id="bonuses-view" hidden>
-        <div class="bonus-layout">
-          <section class="card bonus-card">
+      <main id="pois-view" hidden>
+        <div class="poi-layout">
+          <section class="card poi-card">
             <h1>POIs</h1>
-            <p id="bonus-total" class="status"></p>
-            <div class="bonus-filters">
+            <p id="poi-total" class="status"></p>
+            <div class="poi-filters">
               <label class="field"><span>Filter <small>code, name, state, tag or notes</small></span>
-                <input id="bonus-filter" type="search" placeholder="e.g. GA or prim1" />
+                <input id="poi-filter" type="search" placeholder="e.g. GA or prim1" />
               </label>
               <label class="field"><span>Tag</span>
-                <select id="bonus-tag"></select>
+                <select id="poi-tag"></select>
               </label>
               <div class="actions">
-                <button id="bonus-tick-shown" title="Select every POI the filter shows, after the ones already selected">Select shown</button>
-                <button id="bonus-untick-shown" title="Unselect every POI the filter shows">Unselect shown</button>
+                <button id="poi-tick-shown" title="Select every POI the filter shows, after the ones already selected">Select shown</button>
+                <button id="poi-untick-shown" title="Unselect every POI the filter shows">Unselect shown</button>
                 <button id="poi-new" class="primary" title="Add a POI by typing its name and position (or click the map)">New POI</button>
               </div>
             </div>
             <div class="table-wrap">
-              <table id="bonus-table" class="sortable">
+              <table id="poi-table" class="sortable">
                 <thead>
                   <tr>
                     <th class="tick" aria-label="Selected"></th>
@@ -178,7 +178,7 @@
               </table>
             </div>
           </section>
-          <div id="bonus-side"></div>
+          <div id="poi-side"></div>
         </div>
       </main>
     </div>

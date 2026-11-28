@@ -25,7 +25,7 @@ from app.gpx import parse_gpx
 from app.models import Route
 from app.rally import RallyCsvError, parse_rally_csv
 from app.schemas import ImportedRouteOut, ImportSummaryOut, RallyImportOut
-from app.services import ImportSummary, export_route_gpx, import_gpx, import_rally_bonuses
+from app.services import ImportSummary, export_route_gpx, import_gpx, import_rally_pois
 
 router = APIRouter(tags=["gpx"])
 
@@ -45,16 +45,16 @@ async def import_gpx_file(file: UploadFile, session: Session = Depends(get_sessi
 
 @router.post("/rally/import", response_model=RallyImportOut, tags=["rally"])
 async def import_rally_csv(file: UploadFile, session: Session = Depends(get_session)):
-    """Rally bonus CSV (code, lat, lon, points, state). Matches existing POIs; reports created vs matched."""
+    """Rally POI CSV (code, lat, lon, points, state). Matches existing POIs; reports created vs matched."""
     data = await file.read()
     try:
-        bonuses = parse_rally_csv(data.decode("utf-8-sig"))
+        rows = parse_rally_csv(data.decode("utf-8-sig"))
     except (UnicodeDecodeError, RallyCsvError) as exc:
         raise HTTPException(status_code=422, detail=f"Invalid rally CSV: {exc}") from exc
-    summary = import_rally_bonuses(session, bonuses)
+    summary = import_rally_pois(session, rows)
     session.commit()
     return RallyImportOut(
-        bonuses=summary.bonuses,
+        rows=summary.rows,
         pois_created=len(summary.created),
         pois_matched=summary.matched,
         pois_updated=len(summary.updated),

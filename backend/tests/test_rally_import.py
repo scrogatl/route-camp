@@ -53,7 +53,7 @@ def test_reimport_matches_and_never_duplicates(client):
 
 
 def test_matches_a_poi_named_code_and_points_and_updates_points_and_state(client):
-    """Existing GPX-imported bonuses are named "ABAC 510"; the name, tags and notes are kept."""
+    """Existing GPX-imported POIs are named "ABAC 510"; the name, tags and notes are kept."""
     poi = client.post(
         "/api/pois",
         json={"name": "ABAC 500", "lat": 31.4813266787678, "lon": -83.5260494146496, "score": 500, "tags": ["all"], "notes": "n"},
@@ -65,7 +65,7 @@ def test_matches_a_poi_named_code_and_points_and_updates_points_and_state(client
 
 
 def test_same_name_elsewhere_or_a_longer_code_is_not_a_match(client):
-    client.post("/api/pois", json={"name": "ABAC 510", "lat": 31.5, "lon": -83.5})  # moved: not the same bonus
+    client.post("/api/pois", json={"name": "ABAC 510", "lat": 31.5, "lon": -83.5})  # moved: not the same POI
     client.post("/api/pois", json={"name": "ABACUS", "lat": 31.4813266787678, "lon": -83.5260494146496})
     summary = upload(client, SAMPLE).json()
     assert summary["pois_created"] == 2 and summary["pois_matched"] == 0

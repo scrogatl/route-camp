@@ -94,10 +94,10 @@ All foreign keys use `ON DELETE CASCADE`. SQLite needs `PRAGMA foreign_keys=ON` 
   `backend/app/scores.py`). Set on GPX import for new POIs only, and by the one-off backfill
   `python -m app.backfill_scores`, which fills only empty scores and is never run at startup (so a
   cleared score stays cleared). Edits through the API are explicit; nothing re-parses names.
-- **Rally CSV import** (`backend/app/rally.py`, `import_rally_bonuses()` in `services.py`): the file is
+- **Rally CSV import** (`backend/app/rally.py`, `import_rally_pois()` in `services.py`): the file is
   rally-route-finder's `bonus-lat-lon-points.csv`, no header (a first line whose lat field starts with
-  "lat" is skipped), one bonus per line: `code, lat, lon, points, state, , ` (trailing fields unused).
-  A state of `N/A` or blank is stored as null. Each bonus matches an existing POI whose name is the code
+  "lat" is skipped), one POI per line: `code, lat, lon, points, state, , ` (trailing fields unused).
+  A state of `N/A` or blank is stored as null. Each row matches an existing POI whose name is the code
   alone ("ABAC") or the code, a space and more ("ABAC 510", as GPX-imported rally POIs are named), with
   lat/lon within 1e-6°, the GPX tolerance. A match gets the file's points as `score` and its state; its
   name, tags and notes are never changed. No match creates a POI named by the code, with points and
@@ -140,7 +140,7 @@ All under `/api`. Interactive docs at `http://localhost:8080/docs`.
 | `GET /tags/{id}/items` | All POIs, routes and plans with that tag |
 | `POST /tags/{id}/items` `{kind, id}` · `DELETE /tags/{id}/items/{kind}/{item_id}` | Tag / untag any item |
 | `POST /gpx/import` (multipart `file`) | Import a GPX file; returns what was created vs. matched |
-| `POST /rally/import` (multipart `file`) | Import a rally bonus CSV; returns `{bonuses, pois_created, pois_matched, pois_updated, created: [codes], updated: [names]}` |
+| `POST /rally/import` (multipart `file`) | Import a rally POI CSV; returns `{rows, pois_created, pois_matched, pois_updated, created: [codes], updated: [names]}` |
 | `GET /routes/{id}/gpx?shaping_km=&track=` | Download a route as GPX; `shaping_km` overrides the shaping-point spacing (0 = none); `track=false` leaves out the cached line |
 
 ### Routing (`backend/app/routing.py`)
@@ -254,48 +254,48 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
   sortable tables with numbers right-aligned. **Blue and orange only, no red/green pairs** (colour
   blindness): POI markers slate blue, selected POIs orange, route line and stop numbers blue, the optimize
   preview dashed orange, plan colours alternate blues and oranges.
-- **Two views**, switched by Map / Bonuses in the header (remembered under `route-camp.view`):
+- **Two views**, switched by Map / POIs in the header (remembered under `route-camp.view`):
   - **Map:** a sidebar of cards on the left (Import, Selected, POIs, Routes, Plans) and the map filling
     the rest. On narrow screens the sidebar stacks above the map.
-  - **Bonuses:** a full-width table of every POI with the Selected card beside it (below it on narrow
+  - **POIs:** a full-width table of every POI with the Selected card beside it (below it on narrow
     screens). The same `#selected-card` element is moved between the two places by `setView()`.
 - **One selection:** `state.selected` (POI ids in order) is shared by map markers, the POI folders, the
-  Bonuses table and the Selected card. `renderSelection()` redraws all of them after any change. A
+  POI table and the Selected card. `renderSelection()` redraws all of them after any change. A
   selected marker shows its number in the selection, in orange (stops of a shown route keep their blue
   stop numbers).
-- **Bonuses table:** columns check box, code / name, points (`score`), state, stop min, tags, routes (how many routes
+- **POI table:** columns check box, code / name, points (`score`), state, stop min, tags, routes (how many routes
   the POI is on), notes. Click a heading to sort, again to reverse; numbers sort highest first, text A to
-  Z, blanks last (remembered under `route-camp.bonus-sort`). A filter box matches name, state, notes and
+  Z, blanks last (remembered under `route-camp.poi-sort`). A filter box matches name, state, notes and
   tags; a Tag picker narrows to one tag or Untagged. The status line reads "12 selected · 6,480 points ·
   showing 139 of 139". The header check box and **Select shown** / **Unselect shown** act on the rows shown;
   selecting appends after the current selection in the table's order. A selected row is tinted and shows its
   order number. Clicking a name switches to the map and flies there.
 - **Stop time:** the Routes card has **Minutes at each stop**, the default for every stop (saved through
-  `PATCH /settings`). Each stop in a route's stop list, and each row of the Bonuses table, has a ⏱ button
-  with its minutes: muted on the default, bold orange when the bonus has its own. Clicking it asks for
-  the bonus's own minutes (blank goes back to the default); they apply in every route that uses it. A
+  `PATCH /settings`). Each stop in a route's stop list, and each row of the POI table, has a ⏱ button
+  with its minutes: muted on the default, bold orange when the POI has its own. Clicking it asks for
+  the POI's own minutes (blank goes back to the default); they apply in every route that uses it. A
   route row reads "361.4 mi · 10 h 49 min (1 h 20 min at stops) · 18 stops · 4,215 points", the route summary
   "9 h 29 min driving + 1 h 20 min at 16 stops = 10 h 49 min", plans add stop time the same way, and the
   Selected card's total adds the selection's stop time. `stopMinutesAt()` in `main.ts` mirrors the
   backend rule for the selection, which is not saved yet.
-- **Selected card:** the selected bonuses in order, each with a ⠿ drag handle, its number, name, points,
+- **Selected card:** the selected POIs in order, each with a ⠿ drag handle, its number, name, points,
   ↑ / ↓ and ×, and a points total. Dragging uses pointer events listened for on the window (not pointer
   capture: moving the row in the DOM drops the capture, which first lost every drag). **Create route in
-  this order** needs a name and two bonuses; it creates the route with exactly that order and calculates
+  this order** needs a name and two POIs; it creates the route with exactly that order and calculates
   the line in it (if GraphHopper fails, the route is kept without a line). **Append** adds the selection
   to the end of a picked route, in order, skipping stops it already has; like any stop change it clears
   the line until recalc (and asks first on an imported track). Both clear the selection, show the
   route on the map, and bring its row into view (`revealRoute()`: opens the Routes section and the
   route's folders, scrolls to the row and flashes it). Without that, a new untagged route landed in the
   last folder far below the Selected card, looked missing, and was created a second time. Nothing in the card ever reorders; optimize stays a separate review on a route.
-- **Type or paste a list:** a fold-out box in the Selected card takes bonus codes or POI names in route
+- **Type or paste a list:** a fold-out box in the Selected card takes POI codes or names in route
   order. Pieces are split on new lines, commas, semicolons, tabs and arrows (→, ->); within a piece the
   words are matched greedily, longest run first, so "Rally HQ Warner Robins ABAC BLHD" on one line finds
   the multi-word name and both codes. A name matches exactly (any case), or else a POI whose name is it
   plus a space and more ("ABAC" finds "ABAC 510"). **Set selection** replaces the selection with the
   matches in the listed order; **Add to selection** appends them. A dialog lists anything not found,
   matching more than one POI, or listed twice (the first is kept); when everything matched the box
-  empties. Then Create route in this order makes the route (`matchBonusList()` in `main.ts`).
+  empties. Then Create route in this order makes the route (`matchPoiList()` in `main.ts`).
 - **Import card:** one file field for `.gpx` or a rally `.csv`; a `.csv` name goes to `/rally/import`,
   anything else to `/gpx/import`, and a dialog reports what was created vs matched.
 - The sidebar is resizable: drag the handle on its right edge (or focus it and use the arrow keys);
@@ -333,7 +333,7 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
   vanish. Above the folders, "Map shows 45 of 139 POIs" with **show all** and **hide all**. A hidden
   folder's name is muted. Hidden folders are remembered in `localStorage` under `route-camp.hidden-folders`
   (tags; "" for Untagged), so a working set survives a reload; a folder made later starts shown. Only the
-  map changes: the folder lists, the Bonuses table and every action still cover all POIs
+  map changes: the folder lists, the POI table and every action still cover all POIs
   (`hiddenPoiFolders`, `isPoiOnMap()`, `setFoldersShown()` in `main.ts`).
 - **POI folders start collapsed** on every page load, since there can be well over a hundred POIs;
   opening one lasts for that page view only (`openPoiFolders` in `main.ts`). Their bulk actions work
@@ -358,7 +358,7 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
 - **Route rows** are one compact row each: a small check box, then the name with its profile (or "track")
   over a stats line: distance in miles, driving time, stop count and points ("332.0 mi · 8 h 46 min ·
   16 stops · 3,870 points"); the route summary and plan totals show miles and points too. Points count
-  each bonus once (Rally HQ at both ends, or a bonus on two of a plan's routes, isn't doubled). An
+  each POI once (Rally HQ at both ends, or a POI on two of a plan's routes, isn't doubled). An
   imported GPX track shows "no time" until calculated. The selection is `state.selectedRoutes`, the routes
   whose boxes are checked. Clicking a row **selects only that route** and draws it on the map
   (`showRoute()`, which sets the selection to that route); checking a box adds a route to the selection or
@@ -385,7 +385,7 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
 - **Routes:** create from selected POIs with a profile; for the selected route the toolbar has **show** /
   **hide** (clicking the row also shows it), **stops** to list its stops, calc, optimize, GPX download,
   tag stops, add to plan (a plan picker), rename, duplicate, delete, table; its tags are chips on its row. **rename** asks for the new name (`PATCH /routes/{id}`
-  `{name}`); the stops, line and leg times stay. **table** opens the route table: each stop's number, bonus,
+  `{name}`); the stops, line and leg times stay. **table** opens the route table: each stop's number, POI,
   points, running points total, leg miles, arrival time and minutes stopped, plus the finish time. Arrival is
   the **Start** time (in the table; saved as the `start_minutes` setting) plus the saved leg times and the
   minutes at earlier stops, so it opens without GraphHopper. A route without leg times (not calculated, a GPX
@@ -482,9 +482,9 @@ done by hand in a browser.
 - Ordering the POIs of a tag folder as a whole (a "sequence" the folder keeps) is not built; order is
   set in the Selected card or on a route.
 - The plan view has no map of each plan's stops, and it draws only routes that have a line.
-- Rally features not ported from rally-route-finder yet: choosing the best set of bonuses within a time
-  budget (its solvers), combos, bonus hours (open/close times), late penalties, slow zones, and its login.
-  The Bonuses table only selects and orders by hand.
+- Rally features not ported from rally-route-finder yet: choosing the best set of POIs within a time
+  budget (its solvers), combos, POI hours (open/close times), late penalties, slow zones, and its login.
+  The POI table only selects and orders by hand.
 - Rally CSV: POIs it creates are named by the code alone ("ABAC"), while GPX-imported rally POIs end in
   their points ("ABAC 510"); both match on re-import. The file's combo and hours columns are ignored.
 - The selection is in memory: a page reload clears it.
@@ -509,6 +509,6 @@ A sensible order, each step testable on its own:
 - Repository: https://github.com/scrogatl/route-camp (branch `main`).
 - November 2026: feasibility review, then first draft scaffolded by a Claude Haiku session; round 2
   added plans UI, track import, de-dup and the nginx build; then in-page dialogs and Clear map. Later
-  the rally-route-finder look, the Bonuses table, the ordered Selected card and rally CSV import.
-  Then time at each stop: a default for all stops and a bonus's own minutes. Then POI folders shown on or
+  the rally-route-finder look, the POI table, the ordered Selected card and rally CSV import.
+  Then time at each stop: a default for all stops and a POI's own minutes. Then POI folders shown on or
   hidden from the map.

@@ -1,6 +1,6 @@
 # route-camp
 
-A self-hosted replacement for the trip-planning parts of Garmin BaseCamp: a POI (bonus) library, routes
+A self-hosted replacement for the trip-planning parts of Garmin BaseCamp: a POI library, routes
 on real roads, plans, and GPX to and from a Garmin. Used for motorcycle rally planning in Georgia, USA.
 
 **Read `docs/SPEC.md` before changing anything.** It is the design reference (data model, API, every UI
@@ -61,4 +61,4 @@ The database holds the user's own rally POIs, routes, plans and tags.
 ## Writing
 
 The user reads the UI text, SPEC.md and replies. Keep them plain: short sentences, the user's own terms
-(bonus, stop, route, plan, folder), and say what changed and what wasn't checked.
+(POI, stop, route, plan, folder; say POI, never "bonus"), and say what changed and what wasn't checked.
