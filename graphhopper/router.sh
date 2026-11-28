@@ -109,11 +109,16 @@ build() {
     input=$OSM/merged-$key.osm.pbf
     if [ ! -s "$input" ]; then
       status merging "Joining $names into one road map. Routing still uses ${serving_names:-nothing yet}."
-      if ! osmium merge "${files[@]}" -o "$input.part" -f pbf --overwrite >"$BUILD_LOG" 2>&1; then
-        rm -f "$input.part"
+      # Extracts downloaded on different days hold different versions of the roads on a shared border, and
+      # merge keeps every version; GraphHopper then fails on the duplicate node ids. time-filter keeps only
+      # the newest version of each object.
+      if ! { osmium merge "${files[@]}" -o "$input.all" -f pbf --overwrite \
+          && osmium time-filter -F pbf "$input.all" -o "$input.part" -f pbf --overwrite; } >"$BUILD_LOG" 2>&1; then
+        rm -f "$input.all" "$input.part"
         status error "Could not join $names: $(tail -n 3 "$BUILD_LOG" | tr '\n' ' ')"
         return 1
       fi
+      rm -f "$input.all"
       mv "$input.part" "$input"
     fi
   fi

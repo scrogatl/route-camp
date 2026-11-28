@@ -244,8 +244,8 @@ one state to the next. GraphHopper loads one graph at a time and imports one OSM
     one of starting, downloading, merging, building, ready, error. `serving` and `wanted` are region ids,
     sorted and joined by `+`.
 - The router checks `wanted.json` every 5 s. For a new set it downloads each missing region to
-  `data/osm/<id>-latest.osm.pbf` (via a `.part` file), joins several with `osmium merge` into
-  `data/osm/merged-<ids>.osm.pbf`, and imports the graph into `data/graph-cache/<ids>` (via `<ids>.part`,
+  `data/osm/<id>-latest.osm.pbf` (via a `.part` file), joins several with `osmium merge` and then
+  `osmium time-filter` into `data/osm/merged-<ids>.osm.pbf`, and imports the graph into `data/graph-cache/<ids>` (via `<ids>.part`,
   output in `data/routing/build.log`). **The running server keeps routing on the old graph while the new
   one builds**; then the server restarts on the new graph (about half a minute without routing). If the new
   server won't start, the old one is started again. A set built before is reused without a build, so
@@ -259,6 +259,10 @@ one state to the next. GraphHopper loads one graph at a time and imports one OSM
   2 minutes; switching back to Georgia alone took about half a minute. The import runs a second JVM next
   to the server, so a build needs twice `JAVA_OPTS`' heap (8 GB with the default 4 GB). Big sets (several
   large states) may need more heap; raise `JAVA_OPTS` in `docker-compose.yml`.
+- Extracts downloaded on different days hold different versions of the roads on a shared state line,
+  and `osmium merge` keeps every version; GraphHopper then stops with "Possibly duplicate OSM node ID".
+  `time-filter` keeps only the newest version of each. Found with Georgia (downloaded Nov 5) and Tennessee
+  (Nov 27), November 2026.
 - Old downloads, joined files and graphs are kept (switching back is quick); delete them from
   `data/osm` and `data/graph-cache` by hand to save disk (root-owned: `sudo`, or `docker compose exec
   graphhopper rm -rf …`).
