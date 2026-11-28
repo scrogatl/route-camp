@@ -360,6 +360,11 @@ a.button { display: inline-block; text-decoration: none; }
 /* The name takes its own line when the sidebar is too narrow for it and the actions together. */
 .folder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .folder-row button.folder-head { flex: 1 0 8em; min-width: 0; }
+/* POI folder shown on the map or not: a check box before the name; a hidden folder's name is muted. */
+input.folder-eye { margin: 0 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+li.folder.off-map > .folder-row button.folder-head { color: var(--muted); font-weight: 400; }
+.visibility-row { align-items: center; gap: 6px; margin: 4px 0; }
+.visibility-row .meta { flex: 1; }
 button.folder-action { font-size: 11px; padding: 0 6px; margin: 0; }
 
 /* Map label choice (name / score / both / none), kept over the map's top-right corner. */

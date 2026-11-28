@@ -326,6 +326,15 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
   action runs (`run()` in `main.ts` calls `hideUndo()`). `showUndo()`/`hideUndo()` are in `dialogs.ts`.
 - **Scores:** each POI row shows its score and has a "score" button (askText; blank clears it; must be
   a whole number, 0 or more).
+- **POI folders on the map** (like BaseCamp, where the lists picked decide what the map shows): each POI
+  folder header starts with a check box, checked while its POIs are on the map, and has **only**, which
+  shows that folder alone. A POI is drawn when any of its folders (Untagged for one without tags) is
+  checked; selected POIs and the stops of the route on the map are always drawn, so numbered stops never
+  vanish. Above the folders, "Map shows 45 of 139 POIs" with **show all** and **hide all**. A hidden
+  folder's name is muted. Hidden folders are remembered in `localStorage` under `route-camp.hidden-folders`
+  (tags; "" for Untagged), so a working set survives a reload; a folder made later starts shown. Only the
+  map changes: the folder lists, the Bonuses table and every action still cover all POIs
+  (`hiddenPoiFolders`, `isPoiOnMap()`, `setFoldersShown()` in `main.ts`).
 - **POI folders start collapsed** on every page load, since there can be well over a hundred POIs;
   opening one lasts for that page view only (`openPoiFolders` in `main.ts`). Their bulk actions work
   while collapsed.
@@ -501,4 +510,5 @@ A sensible order, each step testable on its own:
 - November 2026: feasibility review, then first draft scaffolded by a Claude Haiku session; round 2
   added plans UI, track import, de-dup and the nginx build; then in-page dialogs and Clear map. Later
   the rally-route-finder look, the Bonuses table, the ordered Selected card and rally CSV import.
-  Then time at each stop: a default for all stops and a bonus's own minutes.
+  Then time at each stop: a default for all stops and a bonus's own minutes. Then POI folders shown on or
+  hidden from the map.

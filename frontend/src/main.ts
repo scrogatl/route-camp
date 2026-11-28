@@ -288,6 +288,50 @@ function setFolderCollapsed(key: string, value: boolean): void {
   else openPoiFolders.add(key);
 }
 
+// POI folders hidden from the map, by tag ("" is Untagged). A POI is drawn when any of its folders is shown,
+// or when it is selected or a stop of the route on the map. Remembered per browser, so a set of folders
+// to work with survives a reload; a folder made later starts shown.
+const HIDDEN_KEY = "route-camp.hidden-folders";
+const hiddenPoiFolders = new Set<string>(loadHiddenFolders());
+
+function loadHiddenFolders(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((tag): tag is string => typeof tag === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHiddenFolders(): void {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenPoiFolders]));
+  } catch {
+    // Not stored; the choice still applies to this page view.
+  }
+}
+
+const poiFolders = (poi: POI): string[] => (poi.tags.length ? poi.tags : [""]);
+
+function isPoiOnMap(poi: POI, stops: Map<number, string>): boolean {
+  return state.selected.includes(poi.id) || stops.has(poi.id) || poiFolders(poi).some((tag) => !hiddenPoiFolders.has(tag));
+}
+
+// Shows or hides POI folders on the map. `only` shows just these folders and hides every other.
+function setFoldersShown(tags: string[], shown: boolean, only = false): void {
+  if (only) {
+    hiddenPoiFolders.clear();
+    for (const poi of state.pois) for (const tag of poiFolders(poi)) hiddenPoiFolders.add(tag);
+  }
+  for (const tag of tags) {
+    if (shown) hiddenPoiFolders.delete(tag);
+    else hiddenPoiFolders.add(tag);
+  }
+  saveHiddenFolders();
+  renderPois();
+  renderMarkers();
+}
+
 // --- Map --------------------------------------------------------------------
 
 const config = await api.config();
@@ -377,7 +421,8 @@ function stopLabels(): Map<number, string> {
 function renderMarkers(): void {
   markers.forEach((marker) => marker.remove());
   const stops = stopLabels();
-  markers = state.pois.map((poi) => {
+  renderPoiVisibility(); // its count changes with the selection and the shown route, as the markers do
+  markers = state.pois.filter((poi) => isPoiOnMap(poi, stops)).map((poi) => {
     const stop = stops.get(poi.id);
     // A ticked POI that is not a stop of the shown route shows its place in the selection order.
     const order = state.selected.indexOf(poi.id) + 1;
@@ -525,6 +570,7 @@ function renderFolders<T extends { id: number; name: string; tags: string[] }>(
   renderItem: (item: T) => HTMLElement,
   rerender: () => void,
   folderActions: (tag: string, list: T[]) => HTMLElement[] = () => [],
+  folderLead: (tag: string) => HTMLElement[] = () => [],
 ): void {
   const folders = new Map<string, T[]>();
   for (const item of items) {
@@ -542,10 +588,11 @@ function renderFolders<T extends { id: number; name: string; tags: string[] }>(
       const list = (folders.get(tag) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
       return h(
         "li",
-        { className: "folder" },
+        { className: prefix === "poi" && hiddenPoiFolders.has(tag) ? "folder off-map" : "folder" },
         h(
           "div",
           { className: "folder-row" },
+          ...folderLead(tag),
           h(
             "button",
             {
@@ -788,6 +835,11 @@ function poiFolderActions(tag: string, pois: POI[]): HTMLElement[] {
       renderSelection();
     },
   }, allTicked ? "unselect" : "select");
+  const only = h("button", {
+    className: "folder-action",
+    title: "Show only this folder's POIs on the map (selected POIs and the shown route's stops stay)",
+    onclick: () => setFoldersShown([tag], true, true),
+  }, "only");
   const tagAll = h("button", {
     className: "folder-action",
     title: `Add a tag to all ${pois.length} POIs in this folder`,
@@ -806,7 +858,7 @@ function poiFolderActions(tag: string, pois: POI[]): HTMLElement[] {
     onclick: () => run(() => routeFromFolder(tag, pois)),
   }, "route");
   const deleteAction = folderDeleteButton(tag, pois);
-  if (!tag) return [selectAll, routeAction, tagAll, deleteAction];
+  if (!tag) return [only, selectAll, routeAction, tagAll, deleteAction];
   const untagAll = h("button", {
     className: "folder-action",
     title: `Remove the "${tag}" tag from all ${pois.length} POIs`,
@@ -822,7 +874,7 @@ function poiFolderActions(tag: string, pois: POI[]): HTMLElement[] {
         showUndo(`Removed "${tag}" from ${ids.length} POIs.`, () => run(() => retagPois(tag, ids)));
       }),
   }, "untag all");
-  return [selectAll, routeAction, tagAll, untagAll, deleteAction];
+  return [only, selectAll, routeAction, tagAll, untagAll, deleteAction];
 }
 
 // Deletes the folder's ticked POIs if any are ticked, otherwise every POI in the folder. The label says which.
@@ -918,8 +970,43 @@ async function retagPois(tagName: string, ids: number[]): Promise<void> {
   await refresh();
 }
 
+function poiFolderLead(tag: string): HTMLElement[] {
+  const shown = !hiddenPoiFolders.has(tag);
+  return [h("input", {
+    type: "checkbox",
+    className: "folder-eye",
+    checked: shown,
+    title: shown ? "Shown on the map; uncheck to hide this folder's POIs" : "Hidden from the map; check to show this folder's POIs",
+    "aria-label": `Show "${tag || UNTAGGED}" on the map`,
+    onchange: () => setFoldersShown([tag], !shown),
+  })];
+}
+
+// "Map shows 45 of 139 POIs" with show all / hide all, above the POI folders.
+function renderPoiVisibility(): void {
+  const stops = stopLabels();
+  const onMap = state.pois.filter((poi) => isPoiOnMap(poi, stops)).length;
+  const allTags = [...new Set(state.pois.flatMap(poiFolders))];
+  const anyHidden = allTags.some((tag) => hiddenPoiFolders.has(tag));
+  $("poi-visibility").replaceChildren(
+    h("span", { className: "meta" }, `Map shows ${onMap} of ${state.pois.length} POIs`),
+    h("button", {
+      className: "folder-action",
+      title: "Show every POI folder on the map",
+      disabled: !anyHidden,
+      onclick: () => setFoldersShown(allTags, true),
+    }, "show all"),
+    h("button", {
+      className: "folder-action",
+      title: "Hide every POI folder from the map (selected POIs and the shown route's stops stay)",
+      disabled: allTags.every((tag) => hiddenPoiFolders.has(tag)),
+      onclick: () => setFoldersShown(allTags, false),
+    }, "hide all"),
+  );
+}
+
 function renderPois(): void {
-  renderFolders($("poi-list"), "poi", state.pois, renderPoiItem, renderPois, poiFolderActions);
+  renderFolders($("poi-list"), "poi", state.pois, renderPoiItem, renderPois, poiFolderActions, poiFolderLead);
 }
 
 // --- Selected: the ticked bonuses, in the order the route will take -------------
