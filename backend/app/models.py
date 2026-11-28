@@ -78,6 +78,8 @@ class POI(Base):
     state: Mapped[str | None] = mapped_column(String(40), default=None)  # e.g. "GA", from a rally CSV
     # Minutes spent at this stop; null means the default (AppSetting "stop_minutes").
     stop_minutes: Mapped[float | None] = mapped_column(Float, default=None)
+    # Garmin symbol name ("Gas Station", "Campground", ...), as in a GPX <sym>; null is the plain marker.
+    symbol: Mapped[str | None] = mapped_column(String(60), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

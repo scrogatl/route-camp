@@ -43,6 +43,7 @@ def create_poi(payload: POIIn, session: Session = Depends(get_session)):
         score=payload.score,
         state=payload.state,
         stop_minutes=payload.stop_minutes,
+        symbol=payload.symbol,
         tags=get_or_create_tags(session, payload.tags),
     )
     session.add(poi)

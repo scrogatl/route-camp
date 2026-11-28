@@ -222,6 +222,17 @@ li.item button { padding: 1px 7px; }
   cursor: pointer;
 }
 .marker.selected { background: var(--orange); }
+/* A POI with an icon: a white disc with a slate ring, so the glyph reads on any basemap. */
+.marker.icon {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  background: #fff;
+  border-color: var(--poi);
+  font: 13px/20px system-ui, sans-serif;
+  text-align: center;
+}
+.poi-glyph { margin-right: 4px; }
 
 @media (max-width: 720px) {
   body { height: auto; }

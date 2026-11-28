@@ -92,6 +92,7 @@ export interface FormField {
   multiline?: boolean;
   inputMode?: string; // e.g. "decimal", for a phone's number keyboard
   half?: boolean; // half the width, so two short fields share a row
+  options?: { value: string; label: string }[]; // a drop-down of these instead of a text box
 }
 
 // A dialog with several labelled fields. Resolves with {name: value} on Save, or null on Cancel /
@@ -107,8 +108,16 @@ export function askForm(
   const heading = document.createElement("h2");
   heading.textContent = title;
   const inputs = fields.map((field) => {
-    const input = document.createElement(field.multiline ? "textarea" : "input");
+    const input = field.options
+      ? document.createElement("select")
+      : document.createElement(field.multiline ? "textarea" : "input");
     input.name = field.name;
+    for (const option of field.options ?? []) {
+      const element = document.createElement("option");
+      element.value = option.value;
+      element.textContent = option.label;
+      input.append(element);
+    }
     input.value = field.value;
     if (field.inputMode) input.inputMode = field.inputMode;
     if (field.multiline) (input as HTMLTextAreaElement).rows = 3;

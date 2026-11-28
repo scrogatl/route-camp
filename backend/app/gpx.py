@@ -40,6 +40,7 @@ class GpxPoint:
     lon: float
     desc: str | None = None
     shaping: bool = False  # route points only: a Garmin shaping point rather than a stop
+    sym: str | None = None  # Garmin symbol name, e.g. "Gas Station"
 
 
 def _is_shaping(point) -> bool:
@@ -92,11 +93,11 @@ def parse_gpx(data: str | bytes) -> ParsedGpx:
         data = data.decode("utf-8-sig")
     gpx = gpxpy.parse(data)
     return ParsedGpx(
-        waypoints=[GpxPoint(w.name, w.latitude, w.longitude, w.description) for w in gpx.waypoints],
+        waypoints=[GpxPoint(w.name, w.latitude, w.longitude, w.description, sym=w.symbol) for w in gpx.waypoints],
         routes=[
             GpxRoute(
                 r.name,
-                [GpxPoint(p.name, p.latitude, p.longitude, p.description, _is_shaping(p)) for p in r.points],
+                [GpxPoint(p.name, p.latitude, p.longitude, p.description, _is_shaping(p), p.symbol) for p in r.points],
             )
             for r in gpx.routes
         ],
@@ -121,13 +122,13 @@ def build_route_gpx(
     gpx.nsmap["trp"] = TRIP_NS
     gpx.nsmap["gpxx"] = GPXX_NS
     gpx.waypoints = [
-        GPXWaypoint(latitude=p.lat, longitude=p.lon, name=p.name, description=p.desc) for p in waypoints
+        GPXWaypoint(latitude=p.lat, longitude=p.lon, name=p.name, description=p.desc, symbol=p.sym) for p in waypoints
     ]
     route = GPXRoute(name=route_name)
     route.extensions.extend(_route_extensions())
     route.points = []
     for p in route_points:
-        point = GPXRoutePoint(latitude=p.lat, longitude=p.lon, name=p.name, description=p.desc)
+        point = GPXRoutePoint(latitude=p.lat, longitude=p.lon, name=p.name, description=p.desc, symbol=p.sym)
         point.extensions.extend(_route_point_extensions(p.shaping))
         route.points.append(point)
     gpx.routes.append(route)

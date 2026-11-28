@@ -92,11 +92,14 @@ def set_plan_routes(session: Session, plan: Plan, route_ids: list[int]) -> None:
     plan.route_links = [PlanRoute(route=routes[rid], position=i) for i, rid in enumerate(route_ids)]
 
 
-def find_or_create_poi(session: Session, name: str, lat: float, lon: float, notes: str | None) -> tuple[POI, bool]:
+def find_or_create_poi(
+    session: Session, name: str, lat: float, lon: float, notes: str | None, symbol: str | None = None
+) -> tuple[POI, bool]:
+    """An existing POI (same name, same place) is returned unchanged; a new one gets the notes and symbol."""
     for poi in session.scalars(select(POI).where(POI.name == name)):
         if abs(poi.lat - lat) < COORD_TOLERANCE and abs(poi.lon - lon) < COORD_TOLERANCE:
             return poi, False
-    poi = POI(name=name, lat=lat, lon=lon, notes=notes, score=parse_score(name))
+    poi = POI(name=name, lat=lat, lon=lon, notes=notes, score=parse_score(name), symbol=(symbol or "").strip()[:60] or None)
     session.add(poi)
     session.flush()
     return poi, True
@@ -216,7 +219,9 @@ def import_gpx(session: Session, parsed: ParsedGpx) -> ImportSummary:
     def resolve_poi(point: GpxPoint) -> POI:
         key = _coord_key(point.lat, point.lon)
         if key not in by_coord:
-            poi, created = find_or_create_poi(session, point.name or "Unnamed POI", point.lat, point.lon, point.desc)
+            poi, created = find_or_create_poi(
+                session, point.name or "Unnamed POI", point.lat, point.lon, point.desc, point.sym
+            )
             summary.pois_created += created
             if created:
                 summary.new_pois.append(poi)
@@ -298,7 +303,7 @@ def _set_imported_geometry(route: Route, points: list[tuple[float, float]]) -> N
 
 
 def _gpx_point(poi: POI) -> GpxPoint:
-    return GpxPoint(name=poi.name, lat=poi.lat, lon=poi.lon, desc=poi.notes)
+    return GpxPoint(name=poi.name, lat=poi.lat, lon=poi.lon, desc=poi.notes, sym=poi.symbol)
 
 
 def export_route_gpx(

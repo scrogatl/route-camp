@@ -32,6 +32,7 @@ export interface POI {
   score: number | null;
   state: string | null; // e.g. "GA", from a rally CSV
   stop_minutes: number | null; // minutes at this stop; null means the default
+  symbol: string | null; // Garmin symbol name, as in a GPX <sym> ("Gas Station"); null is the plain marker
   tags: string[];
 }
 

@@ -43,6 +43,7 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
+import { findSymbol, symbolOptions } from "./symbols";
 import { askConfirm, askDecision, askForm, askText, hideUndo, showMessage, showUndo, type FormField } from "./dialogs";
 import {
   api,
@@ -460,9 +461,11 @@ function renderMarkers(): void {
     // A ticked POI that is not a stop of the shown route shows its place in the selection order.
     const order = state.selected.indexOf(poi.id) + 1;
     const classes = ["marker"];
+    const symbol = findSymbol(poi.symbol);
     if (order) classes.push("selected");
     if (stop) classes.push("stop");
     else if (order) classes.push("numbered");
+    else if (symbol) classes.push("icon"); // a number, when there is one, matters more than the icon
     const label = labelFor(poi);
     let dragged = false; // a drag ends with a click on the marker, which must not toggle the selection
     const element = h(
@@ -472,13 +475,14 @@ function renderMarkers(): void {
         "div",
         {
           className: classes.join(" "),
-          title: stop ? `Stop ${stop}: ${poi.name}` : order ? `Selected ${order}: ${poi.name}` : poi.name,
+          title: stop ? `Stop ${stop}: ${poi.name}` : order ? `Selected ${order}: ${poi.name}`
+            : symbol ? `${poi.name} (${symbol.label})` : poi.name,
           onclick: (event: Event) => {
             event.stopPropagation();
             if (!dragged) toggleSelected(poi.id);
           },
         },
-        stop ?? (order ? String(order) : ""),
+        stop ?? (order ? String(order) : symbol?.glyph ?? ""),
       ),
       ...(label ? [h("span", { className: "poi-label" }, label)] : []),
     );
@@ -734,6 +738,7 @@ function poiFieldsFrom(values: Record<string, string>): POIFields | string {
     score: scoreText === "" ? null : Number(scoreText),
     state: stateText || null,
     stop_minutes: minutesText === "" ? null : minutes,
+    symbol: values.symbol || null,
     tags: [...new Set(values.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))],
     notes: values.notes.trim() || null,
   };
@@ -745,6 +750,8 @@ async function editPoi(poi: POI | null, at?: { lat: number; lon: number }): Prom
   const coordinate = (value: number | undefined) => (value === undefined ? "" : String(Number(value.toFixed(6))));
   const fields: FormField[] = [
     { name: "name", label: "Name", value: poi?.name ?? "" },
+    { name: "symbol", label: "Icon", value: poi?.symbol ?? "", options: symbolOptions(poi?.symbol),
+      hint: "shown on the map and sent to the Garmin" },
     { name: "lat", label: "Latitude", value: coordinate(poi?.lat ?? at?.lat), inputMode: "decimal",
       hint: 'or paste "lat, lon"', half: true },
     { name: "lon", label: "Longitude", value: coordinate(poi?.lon ?? at?.lon), inputMode: "decimal",
@@ -822,6 +829,12 @@ function stopMinutesButton(poi: POI, minutes = poi.stop_minutes ?? defaultStopMi
   }, `⏱ ${Number.isInteger(minutes) ? minutes : minutes.toFixed(1)}`);
 }
 
+// The POI's icon before its name in lists, when it has a known one.
+function poiGlyph(poi: POI): HTMLElement[] {
+  const symbol = findSymbol(poi.symbol);
+  return symbol ? [h("span", { className: "poi-glyph", title: symbol.label, "aria-hidden": "true" }, symbol.glyph)] : [];
+}
+
 function renderPoiItem(poi: POI): HTMLElement {
   return h(
     "li",
@@ -838,11 +851,12 @@ function renderPoiItem(poi: POI): HTMLElement {
         title: poi.name,
         onclick: () => map.flyTo({ center: [poi.lon, poi.lat], zoom: 12 }),
       },
+      ...poiGlyph(poi),
       poi.name,
     ),
     h("span", { className: "meta", title: "Score" }, poi.score == null ? "" : String(poi.score)),
     h("button", { title: "Set the score", onclick: () => run(() => editScore(poi)) }, "score"),
-    h("button", { title: "Edit name, position, points, state, minutes, tags and notes", onclick: () => run(() => editPoi(poi)) }, "edit"),
+    h("button", { title: "Edit name, icon, position, points, state, minutes, tags and notes", onclick: () => run(() => editPoi(poi)) }, "edit"),
     h("button", { className: "danger", title: "Delete POI", onclick: () => run(() => deletePoi(poi)) }, "delete"),
   );
 }
@@ -1576,7 +1590,7 @@ function renderPoiTable(): void {
             setView("map");
             map.flyTo({ center: [poi.lon, poi.lat], zoom: 12 });
           },
-        }, poi.name), ...(order ? [h("span", { className: "order-badge", title: `Number ${order} in the selection` }, String(order))] : [])),
+        }, ...poiGlyph(poi), poi.name), ...(order ? [h("span", { className: "order-badge", title: `Number ${order} in the selection` }, String(order))] : [])),
         h("td", { className: "num" }, poi.score == null ? "" : formatPoints(poi.score)),
         h("td", {}, poi.state ?? ""),
         h("td", { className: "num" }, stopMinutesButton(poi)),
@@ -2433,6 +2447,24 @@ $("tag-selected").onclick = () =>
     const tag = await api.createTag(name);
     await Promise.all(state.selected.map((id) => api.tagItem(tag.id, "poi", id)));
     input.value = "";
+    await refresh();
+  });
+
+$("icon-selected").onclick = () =>
+  run(async () => {
+    const pois = selectedPois();
+    if (!pois.length) {
+      notify("Select the POIs to set the icon of first.");
+      return;
+    }
+    const shared = pois.every((poi) => poi.symbol === pois[0].symbol) ? pois[0].symbol : null;
+    const values = await askForm(`Icon for ${pois.length} selected POI${pois.length === 1 ? "" : "s"}`, [
+      { name: "symbol", label: "Icon", value: shared ?? "", options: symbolOptions(shared),
+        hint: "shown on the map and sent to the Garmin as the POI's symbol" },
+    ], () => null, "Set icon");
+    if (!values) return;
+    const symbol = values.symbol || null;
+    await forEachPoi(pois.filter((poi) => poi.symbol !== symbol), async (poi) => { await api.updatePoi(poi.id, { symbol }); });
     await refresh();
   });
 

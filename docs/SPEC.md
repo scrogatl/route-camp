@@ -63,7 +63,8 @@ Tables (see `backend/app/models.py`):
 
 - **tags**: `id`, `name` (unique). Names are normalised to trimmed lowercase.
 - **pois**: `id`, `name`, `lat`, `lon`, `notes?`, `score?` (integer), `state?` (text such as "GA", from a
-  rally CSV), `stop_minutes?` (its own minutes at the stop; null means the default), `created_at`, `updated_at`.
+  rally CSV), `stop_minutes?` (its own minutes at the stop; null means the default), `symbol?` (its icon: a Garmin
+  symbol name such as "Gas Station", the GPX `<sym>`; null is a plain marker), `created_at`, `updated_at`.
 - **routes**: `id`, `name`, `notes?`, `profile` (`car` | `fun`), cached line fields:
   `distance_m?`, `time_s?`, `geometry?` (JSON `[[lon, lat], ...]`), `geometry_source?`
   (`calculated` | `imported`), `legs?` (JSON `[{distance_m, time_s}, ...]`, one per leg), `calculated_at?`, timestamps.
@@ -178,10 +179,13 @@ start). OR-Tools or VROOM is the planned upgrade when time windows, a return leg
    tag (`SNAFU_2026.gpx` -> `snafu_2026`), so they land in a folder of their own. POIs that already
    existed keep their tags. The response's `tag` names it (null when nothing was created). The rally CSV
    import does the same (`tag_new_pois()` in `services.py`).
+6. **Icons:** a new POI takes the point's `<sym>` (from a `wpt` or `rtept`) as its `symbol`. A POI that
+   already existed keeps its own icon, as it keeps its name and tags.
 
 ### GPX export
 
-One file per route: `wpt` for each unique POI, one `rte`, and a `trk` with the cached line when there
+One file per route: `wpt` for each unique POI, one `rte`, each POI's `symbol` as `<sym>` on its `wpt` and
+`rtept` (so the Garmin shows that icon), and a `trk` with the cached line when there
 is one and `track` is true. Creator is `route-camp`. The **GPX** button downloads with `track=false` (for a
 GPS or MyRoute-app, which can turn a track into a trip with a stop at every track point); **GPX + line**
 downloads with `track=true`. The API default is `true`.
@@ -351,7 +355,14 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
   suggests existing tags (the selected POIs' first), **Tag selected** (adds it to every selected POI),
   **Untag selected** (takes it off those that have it; no confirm, an Undo bar puts it back) and **Delete
   selected** (one confirm naming the routes that lose stops; permanent). Delete shares `deletePois()` with
-  a folder's delete.
+  a folder's delete. **Set icon…** opens one Icon drop-down and gives every selected POI that icon (preset
+  when they all share one).
+- **POI icons** (`src/symbols.ts`): a POI's `symbol` is a Garmin symbol name; 24 common ones (gas, food,
+  lodging, scenic area, flag, and so on) each have a glyph. A POI with a known icon gets a 24 px white
+  marker with its glyph (unless it is numbered as a stop or in the selection, which wins), and the glyph
+  before its name in the POI list and table. A name from a file that isn't in the list is kept, offered
+  as "<name> (from a file)" in the drop-down and shown as a plain marker. The edit form has the same
+  Icon drop-down, with "Plain marker" to clear it.
 - **Road map regions card** (last in the sidebar): the router's status line (accent while busy, warning
   colour on error), the chosen regions with × to take one out, "add a region…" (US states, then "Added by
   you"), **Apply** (asks first: what will be downloaded and that routing pauses about half a minute; it
@@ -520,13 +531,13 @@ graph per region set), `routing/` (the region files shared by backend and router
 
 ## 8. Tests
 
-`backend/tests`, 78 tests, none need GraphHopper (it is faked): models and cascades, geometry
+`backend/tests`, 81 tests, none need GraphHopper (it is faked): models and cascades, geometry
 (haversine, simplification), GPX parse/build round trip, optimize, the REST API, plans API (totals,
 reorder, tags), track import and re-import de-duplication, shaping-point spacing, budget and round trip, and the
 rally CSV (parsing, header and bad lines, creating, matching "CODE" and "CODE points" names, no
 duplicates on re-import, names/tags/notes kept), and stop time (the default and changing it, a POI's own
 minutes, first and last stops, plan totals), road map regions (built-in list, choosing, the router's
-status, adding and removing regions) and import tags (the file's name on new POIs only). There are no frontend tests; UI checks were
+status, adding and removing regions) import tags (the file's name on new POIs only) and POI icons (set and clear, `<sym>` in on new POIs only, `<sym>` out). There are no frontend tests; UI checks were
 done by hand in a browser.
 
 ## 9. Known gaps and next steps
@@ -581,4 +592,5 @@ A sensible order, each step testable on its own:
   Then time at each stop: a default for all stops and a POI's own minutes. Then POI folders shown on or
   hidden from the map. Then "POI" instead of "bonus" everywhere, and map controls. Then road map regions
   chosen in the app (several joined), new imported POIs tagged with the file's name, and tag / untag /
-  delete on the selected POIs.
+  delete on the selected POIs. Then POI icons: a Garmin symbol per POI, imported and exported as
+  `<sym>`, shown on the map and set in the edit form or for the whole selection.

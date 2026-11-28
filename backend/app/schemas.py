@@ -52,6 +52,7 @@ class POIIn(BaseModel):
     score: int | None = Score
     state: str | None = Field(default=None, max_length=40)
     stop_minutes: float | None = StopMinutes
+    symbol: str | None = Field(default=None, max_length=60)  # Garmin symbol name
     tags: list[str] = []
 
 
@@ -63,6 +64,7 @@ class POIUpdate(BaseModel):
     score: int | None = Score  # an explicit null clears the score
     state: str | None = Field(default=None, max_length=40)
     stop_minutes: float | None = StopMinutes  # an explicit null goes back to the default
+    symbol: str | None = Field(default=None, max_length=60)  # an explicit null is the plain marker
     tags: list[str] | None = None
 
 
@@ -75,6 +77,7 @@ class POIOut(BaseModel):
     score: int | None
     state: str | None
     stop_minutes: float | None
+    symbol: str | None
     tags: list[str]
     created_at: datetime
     updated_at: datetime
@@ -290,6 +293,7 @@ def poi_out(poi: POI) -> POIOut:
         score=poi.score,
         state=poi.state,
         stop_minutes=poi.stop_minutes,
+        symbol=poi.symbol,
         tags=[t.name for t in poi.tags],
         created_at=poi.created_at,
         updated_at=poi.updated_at,
