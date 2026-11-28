@@ -17,6 +17,7 @@
 """Business logic shared by the API routers and the GPX code."""
 
 from dataclasses import dataclass, field
+from pathlib import PurePath
 from typing import Literal, TypeVar
 
 from sqlalchemy import select
@@ -50,6 +51,7 @@ class ImportSummary:
     pois_created: int = 0
     pois_matched: int = 0
     routes: list[ImportedRoute] = field(default_factory=list)
+    new_pois: list[POI] = field(default_factory=list)  # the POIs this import created, for tag_new_pois
 
 
 def normalise_tag_names(names: list[str]) -> list[str]:
@@ -106,6 +108,27 @@ class RallyImportSummary:
     created: list[str] = field(default_factory=list)
     matched: int = 0
     updated: list[str] = field(default_factory=list)
+    new_pois: list[POI] = field(default_factory=list)  # the POIs this import created, for tag_new_pois
+
+
+def file_tag_name(file_name: str | None) -> str | None:
+    """The folder for an imported file's new POIs: its name without folders or extension ("SNAFU_2026.gpx"
+    -> "snafu_2026"). None for a blank name."""
+    stem = PurePath((file_name or "").replace("\\", "/")).stem.strip().lower()[:80]
+    return stem or None
+
+
+def tag_new_pois(session: Session, pois: list[POI], file_name: str | None) -> str | None:
+    """Tags the POIs an import created with the file's name, so they land in a folder of their own.
+    POIs that already existed keep their tags. Returns the tag name, or None when nothing was tagged."""
+    name = file_tag_name(file_name)
+    if name is None or not pois:
+        return None
+    (tag,) = get_or_create_tags(session, [name])
+    for poi in pois:
+        if tag not in poi.tags:
+            poi.tags.append(tag)
+    return name
 
 
 def _is_rally_name(name: str, code: str) -> bool:
@@ -136,6 +159,7 @@ def import_rally_pois(session: Session, rows: list[RallyPoi]) -> RallyImportSumm
             session.add(poi)
             session.flush()
             summary.created.append(row.code)
+            summary.new_pois.append(poi)
             seen.add(poi.id)
             continue
         if poi.id in seen:
@@ -194,6 +218,8 @@ def import_gpx(session: Session, parsed: ParsedGpx) -> ImportSummary:
         if key not in by_coord:
             poi, created = find_or_create_poi(session, point.name or "Unnamed POI", point.lat, point.lon, point.desc)
             summary.pois_created += created
+            if created:
+                summary.new_pois.append(poi)
             summary.pois_matched += not created
             by_coord[key] = poi
         return by_coord[key]

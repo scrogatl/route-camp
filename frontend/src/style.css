@@ -598,3 +598,14 @@ table.route-table td, table.route-table th { padding: 4px 8px; }
   table.route-table th { font-size: 0.8em; color: #000; }
   table.route-table td, table.route-table th { padding: 1.5pt 4pt; border-bottom: 0.5pt solid #bbb; line-height: 1.2; }
 }
+
+/* Road map regions: the router's status, then the regions listed for routing. */
+.region-status { margin: 6px 0; padding: 6px 10px; border-radius: 6px; background: var(--bg); font-size: 13px; }
+.region-status.busy { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.region-status.error { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+ul.region-chosen { list-style: none; margin: 4px 0; padding: 0; }
+ul.region-chosen li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+ul.region-chosen li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.region-chosen li button { padding: 0 6px; margin: 0; }
+#region-custom-list { margin-top: 6px; font-size: 13px; }
+#region-custom-list > summary { cursor: pointer; color: var(--accent); }

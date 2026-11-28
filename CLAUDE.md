@@ -11,8 +11,10 @@ behaviour and why). Update it in the same commit as any change to behaviour, and
 - `backend/` FastAPI + SQLAlchemy + SQLite (`app/`), tests in `backend/tests` (pytest, GraphHopper faked).
 - `frontend/` Vite + plain TypeScript + MapLibre, no framework. Almost all UI is `src/main.ts`;
   `src/api.ts` is the typed client, `src/dialogs.ts` the in-page dialogs, `src/style.css` the look.
-- `graphhopper/` routing config and the `fun` custom model. `data/` (git-ignored) holds the OSM extract,
-  graph cache and the SQLite database `data/db/route_camp.db`.
+- `graphhopper/` routing image (`Dockerfile`, `router.sh`), config and the `fun` custom model. The router
+  builds one graph from the regions chosen in the app; it and the backend share `data/routing/` (see SPEC
+  section 5). `data/` (git-ignored) holds OSM extracts, graph caches, `routing/` and the SQLite database
+  `data/db/route_camp.db`.
 
 ## Commands
 
@@ -50,7 +52,11 @@ The database holds the user's own rally POIs, routes, plans and tags.
 - Schema changes: only add **nullable** columns (startup adds them automatically). Anything more needs
   Alembic, which isn't set up.
 - Drag and drop uses pointer events listened for on `window`; pointer capture is lost when a row moves.
-- Changing a GraphHopper profile means deleting `data/graph-cache/<region>` (root-owned, needs `sudo`).
+- Changing a GraphHopper profile means deleting the folders in `data/graph-cache/` (root-owned, needs `sudo`).
+- The routing region set is the user's choice too: if a test switches it, switch it back and delete the
+  test's downloads and graphs. Rebuilding `backend` doesn't touch routing; rebuilding `graphhopper` restarts it.
+- The browser pane pauses MapLibre's animations while it's hidden; show it to test map movement. The user
+  may be using the app at the same time, so check the backend log before blaming a test for a data change.
 
 ## Git
 

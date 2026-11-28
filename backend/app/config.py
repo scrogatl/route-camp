@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # and the most route points (stops + shaping points) one exported route may have.
     shaping_spacing_km: float = 10.0
     max_route_points: int = 50
+    # Folder shared with the routing container: the chosen road map regions (wanted.json), regions added
+    # in the app (custom.json), and the router's progress (status.json). See graphhopper/router.sh.
+    routing_dir: str = "/data/routing"
 
 
 @lru_cache

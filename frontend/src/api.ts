@@ -74,6 +74,29 @@ export interface Plan {
   routes_with_time: number;
 }
 
+export interface Region {
+  id: string;
+  name: string;
+  url: string; // an OpenStreetMap extract (.osm.pbf)
+  custom: boolean; // added in the app, so it can be removed
+}
+
+// What the routing container reports while it downloads, joins and builds the chosen regions.
+export interface RoutingStatus {
+  state: "starting" | "downloading" | "merging" | "building" | "ready" | "error" | string;
+  message: string;
+  serving: string; // ids of the regions routing uses now, joined by "+"
+  serving_names: string;
+  wanted: string; // ids of the chosen regions, joined by "+"
+  updated_at: string;
+}
+
+export interface Regions {
+  regions: Region[];
+  selected: string[];
+  status: RoutingStatus | null;
+}
+
 export interface AppSettings {
   stop_minutes: number; // default minutes at each stop
   start_minutes: number; // rally start, minutes after midnight
@@ -111,6 +134,7 @@ export interface ImportedRoute {
 }
 
 export interface ImportSummary {
+  tag: string | null; // the file's name, added to every new POI; null when the import made none
   pois_created: number;
   pois_matched: number;
   routes_created: number;
@@ -119,6 +143,7 @@ export interface ImportSummary {
 }
 
 export interface RallyImportSummary {
+  tag: string | null; // the file's name, added to every new POI; null when the import made none
   rows: number; // POIs in the file
   pois_created: number;
   pois_matched: number;
@@ -158,6 +183,10 @@ export const api = {
   listPois: () => request<POI[]>("/pois"),
   createPoi: (poi: POIFields) => request<POI>("/pois", send("POST", poi)),
   settings: () => request<AppSettings>("/settings"),
+  regions: () => request<Regions>("/regions"),
+  chooseRegions: (selected: string[]) => request<Regions>("/regions", send("PUT", { selected })),
+  addRegion: (name: string, url: string) => request<Regions>("/regions/custom", send("POST", { name, url })),
+  removeRegion: (id: string) => request<void>(`/regions/custom/${encodeURIComponent(id)}`, send("DELETE")),
   updateSettings: (patch: Partial<AppSettings>) => request<AppSettings>("/settings", send("PATCH", patch)),
   updatePoi: (id: number, patch: Partial<POIFields>) => request<POI>(`/pois/${id}`, send("PATCH", patch)),
   deletePoi: (id: number) => request<void>(`/pois/${id}`, send("DELETE")),

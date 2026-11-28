@@ -25,7 +25,7 @@ from app.gpx import parse_gpx
 from app.models import Route
 from app.rally import RallyCsvError, parse_rally_csv
 from app.schemas import ImportedRouteOut, ImportSummaryOut, RallyImportOut
-from app.services import ImportSummary, export_route_gpx, import_gpx, import_rally_pois
+from app.services import ImportSummary, export_route_gpx, import_gpx, import_rally_pois, tag_new_pois
 
 router = APIRouter(tags=["gpx"])
 
@@ -39,8 +39,9 @@ async def import_gpx_file(file: UploadFile, session: Session = Depends(get_sessi
     except Exception as exc:  # gpxpy raises several types for malformed XML
         raise HTTPException(status_code=422, detail=f"Invalid GPX: {exc}") from exc
     summary = import_gpx(session, parsed)
+    tag = tag_new_pois(session, summary.new_pois, file.filename)
     session.commit()
-    return _summary_out(summary)
+    return _summary_out(summary, tag)
 
 
 @router.post("/rally/import", response_model=RallyImportOut, tags=["rally"])
@@ -52,8 +53,10 @@ async def import_rally_csv(file: UploadFile, session: Session = Depends(get_sess
     except (UnicodeDecodeError, RallyCsvError) as exc:
         raise HTTPException(status_code=422, detail=f"Invalid rally CSV: {exc}") from exc
     summary = import_rally_pois(session, rows)
+    tag = tag_new_pois(session, summary.new_pois, file.filename)
     session.commit()
     return RallyImportOut(
+        tag=tag,
         rows=summary.rows,
         pois_created=len(summary.created),
         pois_matched=summary.matched,
@@ -63,8 +66,9 @@ async def import_rally_csv(file: UploadFile, session: Session = Depends(get_sess
     )
 
 
-def _summary_out(summary: ImportSummary) -> ImportSummaryOut:
+def _summary_out(summary: ImportSummary, tag: str | None) -> ImportSummaryOut:
     return ImportSummaryOut(
+        tag=tag,
         pois_created=summary.pois_created,
         pois_matched=summary.pois_matched,
         routes_created=sum(r.status == "created" for r in summary.routes),

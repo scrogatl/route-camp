@@ -14,45 +14,24 @@
 # END LICENSE HEADER
 # route-camp: frontend, backend and GraphHopper routing, all from one command.
 #   docker compose up --build
-# Region is controlled by OSM_URL / OSM_FILE / REGION_NAME (see .env.example).
+# Road map regions are chosen in the app (Road map regions card). OSM_URL / REGION_NAME (see .env.example)
+# only set the region used on the very first start.
 name: route-camp
 
-x-osm-env: &osm-env
-  OSM_URL: ${OSM_URL:-https://download.geofabrik.de/north-america/us/georgia-latest.osm.pbf}
-  OSM_FILE: ${OSM_FILE:-georgia-latest.osm.pbf}
-  REGION_NAME: ${REGION_NAME:-georgia}
-
 services:
-  osm-fetch:
-    image: alpine:3.20
-    environment:
-      <<: *osm-env
-    volumes:
-      - ./scripts/fetch-osm.sh:/fetch-osm.sh:ro
-      - ./data/osm:/data/osm
-    command: ["sh", "/fetch-osm.sh"]
-    restart: "no"
-
   graphhopper:
-    image: israelhikingmap/graphhopper:latest
-    depends_on:
-      osm-fetch:
-        condition: service_completed_successfully
+    # GraphHopper plus osmium and jq; graphhopper/router.sh downloads, merges and builds the chosen regions.
+    build: ./graphhopper
     environment:
       JAVA_OPTS: "-Xms4g -Xmx4g"
-    entrypoint: ["/graphhopper/graphhopper.sh"]
-    command:
-      - "-i"
-      - "/data/osm/${OSM_FILE:-georgia-latest.osm.pbf}"
-      - "-o"
-      - "/graph-cache/${REGION_NAME:-georgia}"
-      - "-c"
-      - "/config/config.yml"
+      OSM_URL: ${OSM_URL:-https://download.geofabrik.de/north-america/us/georgia-latest.osm.pbf}
+      REGION_NAME: ${REGION_NAME:-georgia}
     volumes:
       - ./graphhopper/config.yml:/config/config.yml:ro
       - ./graphhopper/custom_models:/config/custom_models:ro
-      - ./data/osm:/data/osm:ro
+      - ./data/osm:/data/osm
       - ./data/graph-cache:/graph-cache
+      - ./data/routing:/data/routing
     ports:
       - "8989:8989"
       - "8990:8990"
@@ -68,6 +47,7 @@ services:
       ROUTE_CAMP_MAX_ROUTE_POINTS: ${MAX_ROUTE_POINTS:-50}
     volumes:
       - ./data/db:/data/db
+      - ./data/routing:/data/routing
     ports:
       - "${BACKEND_PORT:-8080}:8000"
     depends_on:

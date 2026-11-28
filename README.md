@@ -19,10 +19,10 @@ docker compose up --build
 
 Then open <http://localhost:5173>.
 
-The first start is slow. It downloads the OSM extract for the region (about 350 MB for Georgia, USA) into
-`./data/osm`, then GraphHopper builds its routing graph into `./data/graph-cache`. Watch progress with
-`docker compose logs -f graphhopper`. Routing calls return an error until GraphHopper reports that it is running.
-Later starts reuse both downloads and the graph cache.
+The first start is slow. It downloads the OSM extract for Georgia, USA (about 350 MB) into `./data/osm`,
+then GraphHopper builds its routing graph into `./data/graph-cache`. Watch progress in the app's **Road map
+regions** card or with `docker compose logs -f graphhopper`. Routing calls return an error until GraphHopper
+reports that it is running. Later starts reuse both the download and the graph.
 
 Services (host ports can be changed with `BACKEND_PORT` and `FRONTEND_PORT` in `.env`):
 
@@ -47,22 +47,21 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 Vite serves on the same port (5173), proxies `/api` to the backend, and reloads on save. Bring it down and run
 `docker compose up --build` to go back to the production build.
 
-## Changing the region
+## Choosing road map regions
 
-Routing covers whatever OSM extract you point at. Copy `.env.example` to `.env` and edit:
+Routing covers the regions chosen in the app's **Road map regions** card (at the bottom of the sidebar),
+joined into one road map so a route can cross from one state to the next. Pick states from the list, or add
+any OpenStreetMap extract by its `.osm.pbf` link (for example from <https://download.geofabrik.de/>), then
+**Apply**. The routing container downloads what it lacks, joins the regions and builds a new graph (a few
+minutes per state) while routing carries on with the current one; then routing pauses for about half a
+minute while it switches. A set you have used before switches without a rebuild.
 
-```bash
-OSM_URL=https://download.geofabrik.de/north-america/us/california-latest.osm.pbf
-OSM_FILE=california-latest.osm.pbf
-REGION_NAME=california
-```
+`OSM_URL` and `REGION_NAME` in `.env` only set the region for the very first start. Bigger sets need more
+memory: a build runs next to the server, so it needs twice the `JAVA_OPTS` heap of the `graphhopper` service
+in `docker-compose.yml` (`-Xms4g -Xmx4g` now).
 
-Then `docker compose up --build`. Use a new `REGION_NAME` for each region so each one gets its own graph cache.
-Any Geofabrik extract works (<https://download.geofabrik.de/>). Bigger regions need more memory: raise `JAVA_OPTS`
-for the `graphhopper` service in `docker-compose.yml` (it is `-Xms4g -Xmx4g` now).
-
-Changing `graphhopper/config.yml` (profiles, custom models) needs a rebuild of the graph cache: delete the
-`REGION_NAME` folder in `./data/graph-cache` and start again.
+Changing `graphhopper/config.yml` (profiles, custom models) needs the graphs rebuilt: delete the folders in
+`./data/graph-cache` (they are owned by root) and restart the `graphhopper` service.
 
 ## Using the app
 
@@ -132,7 +131,8 @@ Changing `graphhopper/config.yml` (profiles, custom models) needs a rebuild of t
   haversine fallback if GraphHopper is down.
 - `backend/app/gpx.py`: pure GPX parsing and writing with `gpxpy`.
 - `graphhopper/`: GraphHopper config and the `fun` custom model (`custom_models/fun.json`).
-- `docker-compose.yml`: `osm-fetch` (one-shot download), `graphhopper`, `backend`, `frontend`.
+- `docker-compose.yml`: `graphhopper` (built from `graphhopper/Dockerfile`; `graphhopper/router.sh` downloads,
+  joins and builds the chosen regions), `backend`, `frontend`.
 
 ### API
 

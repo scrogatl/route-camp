@@ -194,6 +194,42 @@ class SettingsUpdate(BaseModel):
     start_minutes: float | None = Field(default=None, ge=0, lt=24 * 60)
 
 
+# --- Road map regions ---------------------------------------------------------
+
+
+class RegionOut(BaseModel):
+    id: str
+    name: str
+    url: str
+    custom: bool  # added in the app (can be removed), not one of the built-in US states
+
+
+class RoutingStatusOut(BaseModel):
+    """What the routing container reports (graphhopper/router.sh)."""
+
+    state: str  # starting | downloading | merging | building | ready | error
+    message: str
+    serving: str  # ids of the regions routing uses now, joined by "+"
+    serving_names: str
+    wanted: str  # ids of the chosen regions, joined by "+"
+    updated_at: str
+
+
+class RegionsOut(BaseModel):
+    regions: list[RegionOut]
+    selected: list[str]  # ids of the chosen regions
+    status: RoutingStatusOut | None  # null until the routing container has started
+
+
+class RegionSelection(BaseModel):
+    selected: list[str] = Field(max_length=60)
+
+
+class CustomRegionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    url: str = Field(min_length=1, max_length=500)
+
+
 # --- Tags and GPX -----------------------------------------------------------
 
 
@@ -220,6 +256,7 @@ class ImportedRouteOut(BaseModel):
 
 
 class ImportSummaryOut(BaseModel):
+    tag: str | None  # the file's name, added to every POI this import created; null when it created none
     pois_created: int
     pois_matched: int
     routes_created: int
@@ -231,6 +268,7 @@ class ImportSummaryOut(BaseModel):
 
 
 class RallyImportOut(BaseModel):
+    tag: str | None  # the file's name, added to every POI this import created; null when it created none
     rows: int  # rows in the file
     pois_created: int
     pois_matched: int

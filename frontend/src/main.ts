@@ -55,6 +55,7 @@ import {
   type POI,
   type POIFields,
   type Profile,
+  type Regions,
   type Route,
 } from "./api";
 
@@ -213,6 +214,7 @@ function importMessage(summary: ImportSummary): string {
   const matched = names("matched");
   return [
     `POIs: ${summary.pois_created} new, ${summary.pois_matched} already there.`,
+    ...newPoisFolder(summary.tag),
     `Routes: ${summary.routes_created} new${created.length ? ` (${created.join(", ")})` : ""}, ` +
       `${summary.routes_matched} already imported${matched.length ? ` (${matched.join(", ")})` : ""}.`,
   ].join("\n");
@@ -224,7 +226,13 @@ function rallyImportMessage(summary: RallyImportSummary): string {
     `Rally CSV: ${summary.rows} POI${summary.rows === 1 ? "" : "s"}.`,
     `POIs: ${summary.pois_created} new${created}, ${summary.pois_matched} already there.`,
     `${summary.pois_updated} of those got new points or a state.`,
+    ...newPoisFolder(summary.tag),
   ].join("\n");
+}
+
+// Every new POI from an import is tagged with the file's name, so it has a folder of its own.
+function newPoisFolder(tag: string | null): string[] {
+  return tag ? [`The new POIs are in the "${tag}" folder (tagged with the file's name).`] : [];
 }
 
 // Calculating or optimizing over an imported GPX track replaces it, so ask first.
@@ -922,16 +930,22 @@ async function deleteFolderPois(tag: string, pois: POI[]): Promise<void> {
   const inFolder = new Set(pois.map((poi) => poi.id));
   const tickedIds = state.selected.filter((id) => inFolder.has(id));
   const targets = tickedIds.length ? pois.filter((poi) => tickedIds.includes(poi.id)) : pois;
-  const targetIds = new Set(targets.map((poi) => poi.id));
   const folder = tag || UNTAGGED;
   const scope = tickedIds.length
     ? `the ${targets.length} selected POI${targets.length === 1 ? "" : "s"} in "${folder}"`
     : `all ${targets.length} POI${targets.length === 1 ? "" : "s"} in "${folder}"`;
+  await deletePois(targets, scope, tag);
+}
 
+// Deletes POIs for good after one confirm that says which routes lose stops and, for a folder's POIs
+// (`folderTag` set), how many also sit in other folders. Used by a folder's delete and by Delete selected.
+async function deletePois(targets: POI[], scope: string, folderTag: string | null): Promise<void> {
+  const targetIds = new Set(targets.map((poi) => poi.id));
+  const folder = folderTag === null ? "" : folderTag || UNTAGGED;
   const hitRoutes = state.routes.filter((route) => route.poi_ids.some((id) => targetIds.has(id)));
   const shownNames = hitRoutes.slice(0, 3).map((route) => `"${route.name}"`);
   const more = hitRoutes.length > shownNames.length ? ` and ${hitRoutes.length - shownNames.length} more` : "";
-  const otherTags = targets.filter((poi) => poi.tags.some((t) => t !== tag)).length;
+  const otherTags = folderTag === null ? 0 : targets.filter((poi) => poi.tags.some((t) => t !== folderTag)).length;
 
   const lines = [`Permanently delete ${scope}? This cannot be undone.`];
   if (hitRoutes.length) {
@@ -1030,7 +1044,15 @@ function renderPoiVisibility(): void {
   );
 }
 
+// Suggestions for the Selected card's tag box: the selected POIs' tags first, then every other POI tag.
+function renderTagNames(): void {
+  const selectedTags = new Set(selectedPois().flatMap((poi) => poi.tags));
+  const others = new Set(state.pois.flatMap((poi) => poi.tags).filter((tag) => !selectedTags.has(tag)));
+  $("tag-names").replaceChildren(...[...[...selectedTags].sort(), ...[...others].sort()].map((tag) => h("option", { value: tag })));
+}
+
 function renderPois(): void {
+  renderTagNames();
   renderFolders($("poi-list"), "poi", state.pois, renderPoiItem, renderPois, poiFolderActions, poiFolderLead);
 }
 
@@ -2151,6 +2173,158 @@ async function refresh(): Promise<void> {
   renderPoiTable();
 }
 
+// --- Road map regions ----------------------------------------------------------
+// The regions GraphHopper routes on. Ticking and unticking is kept here (regionDraft) until Apply, because
+// applying starts a download and a build of several minutes (graphhopper/router.sh does the work).
+
+let regions: Regions = { regions: [], selected: [], status: null };
+let regionDraft: string[] | null = null; // the regions listed in the card, when they differ from what's chosen
+let regionPoll: number | undefined;
+
+const BUSY_STATES = ["starting", "downloading", "merging", "building"];
+const regionNames = (ids: string[]): string =>
+  ids.map((id) => regions.regions.find((r) => r.id === id)?.name ?? id).join(", ");
+const sameRegions = (a: string[], b: string[]): boolean =>
+  a.length === b.length && [...a].sort().join("+") === [...b].sort().join("+");
+const idsOf = (key: string): string[] => key.split("+").filter(Boolean);
+
+// The router is busy while it reports so, or while it serves other regions than the chosen ones (it checks
+// for a new choice every few seconds, so right after Apply it hasn't noticed yet).
+function routerBusy(): boolean {
+  const status = regions.status;
+  if (!status) return true;
+  if (BUSY_STATES.includes(status.state)) return true;
+  return status.state !== "error" && !sameRegions(idsOf(status.serving), regions.selected);
+}
+
+function renderRegions(): void {
+  const draft = regionDraft ?? regions.selected;
+  const status = regions.status;
+  const busy = routerBusy();
+  const noticed = status != null && sameRegions(idsOf(status.wanted), regions.selected);
+  const line = $("region-status");
+  line.className = `region-status ${status?.state === "error" ? "error" : busy ? "busy" : "ready"}`;
+  line.textContent = !status
+    ? "The routing container hasn't reported yet."
+    : busy && !noticed && status.state !== "error"
+      ? `Starting on ${regionNames(regions.selected)}… Routing still uses ${status.serving_names || "nothing yet"}.`
+      : status.message || `Routing uses ${status.serving_names || "no regions yet"}.`;
+
+  $("region-chosen").replaceChildren(
+    ...draft.map((id) => {
+      const region = regions.regions.find((r) => r.id === id);
+      return h("li", {},
+        h("span", { className: "name" }, region?.name ?? id),
+        ...(regions.selected.includes(id) ? [] : [h("span", { className: "meta" }, "new")]),
+        h("button", {
+          title: `Take ${region?.name ?? id} out (applies on Apply)`,
+          "aria-label": `Remove ${region?.name ?? id}`,
+          disabled: draft.length === 1,
+          onclick: () => setRegionDraft(draft.filter((other) => other !== id)),
+        }, "×"));
+    }),
+  );
+
+  const picker = $<HTMLSelectElement>("region-add");
+  const unused = regions.regions.filter((r) => !draft.includes(r.id));
+  const option = (r: Regions["regions"][number]) => h("option", { value: r.id }, r.name);
+  picker.replaceChildren(
+    h("option", { value: "" }, "add a region…"),
+    ...unused.filter((r) => !r.custom).map(option),
+    ...(unused.some((r) => r.custom)
+      ? [h("optgroup", { label: "Added by you" }, ...unused.filter((r) => r.custom).map(option))]
+      : []),
+  );
+
+  const changed = !sameRegions(draft, regions.selected);
+  const retry = !changed && status?.state === "error"; // the last build failed: offer to run it again
+  const apply = $<HTMLButtonElement>("region-apply");
+  apply.disabled = !changed && !retry;
+  apply.textContent = retry ? "Try again" : "Apply";
+  $<HTMLButtonElement>("region-reset").disabled = !changed;
+  apply.title = changed || retry
+    ? `Build the road map for ${regionNames(draft)}`
+    : "Change the regions above first";
+  renderCustomRegions();
+}
+
+// Regions added in the app and not in use can be removed, from a list under the picker.
+function renderCustomRegions(): void {
+  const removable = regions.regions.filter((r) => r.custom && !regions.selected.includes(r.id));
+  document.getElementById("region-custom-list")?.remove();
+  if (!removable.length) return;
+  $("regions-body").append(h("details", { id: "region-custom-list" },
+    h("summary", {}, `Regions you added (${removable.length} not in use)`),
+    h("ul", { className: "region-chosen" }, ...removable.map((region) =>
+      h("li", {},
+        h("span", { className: "name", title: region.url }, region.name),
+        h("button", {
+          className: "danger",
+          title: "Remove this region from the list (its downloaded file stays in data/osm)",
+          onclick: () => run(async () => {
+            if (!(await askConfirm(`Remove "${region.name}" from the region list?`, "Remove"))) return;
+            await api.removeRegion(region.id);
+            regionDraft = regionDraft?.filter((id) => id !== region.id) ?? null;
+            await loadRegions();
+          }),
+        }, "remove"))))));
+}
+
+function setRegionDraft(ids: string[]): void {
+  regionDraft = sameRegions(ids, regions.selected) ? null : ids;
+  renderRegions();
+}
+
+// Reloads the regions and the router's status; polls every 5 s while a build is under way.
+async function loadRegions(): Promise<void> {
+  regions = await api.regions();
+  renderRegions();
+  window.clearTimeout(regionPoll);
+  if (routerBusy()) {
+    regionPoll = window.setTimeout(() => void loadRegions().catch(() => undefined), 5000);
+  }
+}
+
+async function applyRegions(): Promise<void> {
+  const draft = regionDraft ?? regions.selected; // the same regions again retries a failed build
+  const newOnes = draft.filter((id) => !regions.selected.includes(id));
+  const ok = await askConfirm(
+    `Route on ${regionNames(draft)}?` +
+      (newOnes.length ? ` ${regionNames(newOnes)} will be downloaded (Georgia is about 350 MB) and` : "") +
+      " the road map rebuilt, a few minutes per state. Routing keeps using the current map until the new one" +
+      " is ready, then stops for about half a minute while it switches.",
+    "Apply",
+  );
+  if (!ok) return;
+  regions = await api.chooseRegions(draft);
+  regionDraft = null;
+  await loadRegions();
+}
+
+$<HTMLSelectElement>("region-add").onchange = (event) => {
+  const picker = event.target as HTMLSelectElement;
+  if (picker.value) setRegionDraft([...(regionDraft ?? regions.selected), picker.value]);
+};
+$("region-apply").onclick = () => run(applyRegions);
+$("region-reset").onclick = () => setRegionDraft(regions.selected);
+$("region-custom").onclick = () =>
+  run(async () => {
+    const values = await askForm("Add your own region", [
+      { name: "name", label: "Name", value: "", hint: "e.g. Ontario" },
+      {
+        name: "url", label: "Download link", value: "",
+        hint: "an OpenStreetMap extract ending in .osm.pbf, e.g. from download.geofabrik.de",
+      },
+    ], (input) =>
+      !input.name.trim() ? "Give the region a name."
+        : !/^https:\/\/\S+\.osm\.pbf$/.test(input.url.trim()) ? "The link must start with https:// and end with .osm.pbf."
+        : null, "Add");
+    if (!values) return;
+    await api.addRegion(values.name, values.url);
+    await loadRegions();
+    notify(`Added "${values.name.trim()}". Pick it from "add a region…" and Apply to route on it.`);
+  });
+
 // --- Wire up controls -------------------------------------------------------
 
 const stopMinutesInput = $<HTMLInputElement>("stop-minutes");
@@ -2262,6 +2436,38 @@ $("tag-selected").onclick = () =>
     await refresh();
   });
 
+$("delete-selected").onclick = () =>
+  run(async () => {
+    const pois = selectedPois();
+    if (!pois.length) {
+      notify("Select the POIs to delete first.");
+      return;
+    }
+    await deletePois(pois, `the ${pois.length} selected POI${pois.length === 1 ? "" : "s"}`, null);
+  });
+
+// Takes a tag off the selected POIs that have it. No confirm: the Undo bar puts it back.
+$("untag-selected").onclick = () =>
+  run(async () => {
+    const input = $<HTMLInputElement>("tag-input");
+    const name = input.value.trim().toLowerCase();
+    if (!name || state.selected.length === 0) {
+      notify("Type a tag name and select at least one POI.");
+      return;
+    }
+    const pois = selectedPois().filter((poi) => poi.tags.includes(name));
+    const found = (await api.listTags()).find((t) => t.name === name);
+    if (!found || pois.length === 0) {
+      notify(`None of the ${state.selected.length} selected POIs has the tag "${name}".`);
+      return;
+    }
+    const ids = pois.map((poi) => poi.id);
+    await forEachPoi(pois, (poi) => api.untagItem(found.id, "poi", poi.id));
+    input.value = "";
+    await refresh();
+    showUndo(`Removed "${name}" from ${ids.length} POI${ids.length === 1 ? "" : "s"}.`, () => run(() => retagPois(name, ids)));
+  });
+
 $("route-create").onclick = () => run(createRouteFromSelection);
 $("append-selected").onclick = () => run(appendSelectionToRoute);
 $("selected-clear").onclick = () => setSelectedOrder([]);
@@ -2347,3 +2553,4 @@ $("gpx-import").onclick = () =>
   });
 
 await run(refresh);
+void run(loadRegions);

@@ -85,6 +85,15 @@
               <select id="append-route" title="An existing route to add the selection to"></select>
               <button id="append-selected" title="Add the selection to the end of that route, in this order, skipping stops it already has">Append</button>
             </div>
+            <label class="field"><span>Tags <small>add a tag to every selected POI, or take one off them; tags are folders</small></span>
+              <input id="tag-input" placeholder="tag name" list="tag-names" autocomplete="off" />
+            </label>
+            <datalist id="tag-names"></datalist>
+            <div class="actions">
+              <button id="tag-selected" title="Add this tag to every selected POI">Tag selected</button>
+              <button id="untag-selected" title="Take this tag off every selected POI that has it (the POIs are kept)">Untag selected</button>
+              <button id="delete-selected" class="danger" title="Delete the selected POIs for good; routes that use them lose those stops">Delete selected</button>
+            </div>
           </section>
         </div>
 
@@ -94,10 +103,6 @@
             <p class="hint">Click the map to add a POI. Select POIs to build a route or tag them. Folders are tags: a POI with several tags appears in each of its folders. Check a folder's box to show its POIs on the map; <b>only</b> shows that folder alone.</p>
             <div id="poi-visibility" class="row visibility-row"></div>
             <ul id="poi-list"></ul>
-            <div class="row">
-              <input id="tag-input" placeholder="tag name" />
-              <button id="tag-selected">Tag selected</button>
-            </div>
           </div>
         </section>
 
@@ -123,6 +128,23 @@
               <button id="plan-create" class="primary">New plan</button>
             </div>
             <ul id="plan-list"></ul>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2><button class="section-toggle" data-section="regions" aria-expanded="true">Road map regions</button></h2>
+          <div id="regions-body">
+            <p class="hint">Routes are found on the OpenStreetMap roads of these regions, joined into one map, so a route can cross from one to the next. Choose the states a ride covers, then Apply. Each new state is downloaded and the road map rebuilt, a few minutes per state; routing keeps using the current map until the new one is ready.</p>
+            <p id="region-status" class="region-status"></p>
+            <ul id="region-chosen" class="region-chosen"></ul>
+            <div class="row">
+              <select id="region-add" aria-label="Add a region"></select>
+            </div>
+            <div class="actions">
+              <button id="region-apply" class="primary" title="Download and build the road map for the regions listed above">Apply</button>
+              <button id="region-reset" title="Go back to the regions routing uses now">Undo changes</button>
+              <button id="region-custom" title="Add a region by its download link, e.g. from download.geofabrik.de">Add your own region…</button>
+            </div>
           </div>
         </section>
       </aside>

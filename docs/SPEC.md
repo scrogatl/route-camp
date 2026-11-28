@@ -33,13 +33,14 @@ browser ──► frontend (nginx :80, published on host :5173)
               ├─ static bundle (Vite + TypeScript + MapLibre GL)
               └─ /api/* proxied ──► backend (FastAPI :8000, published on host :8080)
                                        ├─ SQLite file in ./data/db (SQLAlchemy; Postgres-ready)
-                                       └─ HTTP ──► graphhopper (:8989, admin :8990)
-                                                     └─ graph built from ./data/osm/<region>.osm.pbf
-osm-fetch (one-shot alpine container): downloads the OSM extract into ./data/osm if missing
+                                       ├─ HTTP ──► graphhopper (:8989, admin :8990)
+                                       │             └─ graph built from the chosen regions in ./data/osm
+                                       └─ ./data/routing (shared with graphhopper): wanted.json, custom.json, status.json
 ```
 
-- All four services are in `docker-compose.yml`. Startup order: `osm-fetch` must finish successfully,
-  then `graphhopper`, then `backend`, then `frontend`.
+- All three services are in `docker-compose.yml`. Startup order: `graphhopper`, then `backend`, then
+  `frontend`. The routing container downloads and builds its own map data (section 5, Road map regions);
+  the one-shot `osm-fetch` container that used to download one region was removed.
 - The browser only ever talks to one origin (the frontend). nginx proxies `/api/` to the backend, so
   there is no CORS in production. (CORS settings exist for the Vite dev server.)
 - Java and the GitHub CLI are not needed on the host. Everything runs in containers.
@@ -129,6 +130,7 @@ All under `/api`. Interactive docs at `http://localhost:8080/docs`.
 | `GET /config` | `{map_style_url, routing_profiles: ["car","fun"]}` for the frontend |
 | `GET /pois?tag=` · `POST /pois` · `GET/PATCH/DELETE /pois/{id}` | POI CRUD; `tags: [names]`, `score` (0 or more, or null), `state` and `stop_minutes` (0 to 1440, or null) accepted on create/update. PATCH with `score: null` clears it; `stop_minutes: null` goes back to the default; a new `lat`/`lon` clears calculated routes' lines |
 | `GET /routes` · `POST /routes` · `GET/PATCH/DELETE /routes/{id}` | Route CRUD; body has `name`, `profile`, `poi_ids` (ordered), `tags`. Responses add `stop_s` and `total_s` |
+| `GET /regions` · `PUT /regions` `{selected}` · `POST /regions/custom` · `DELETE /regions/custom/{id}` | Road map regions routing uses, and the routing container's status (section 5) |
 | `GET /settings` · `PATCH /settings` `{stop_minutes, start_minutes}` | The default minutes at each stop (0 to 1440), and the rally start in minutes after midnight (0 to 1439, default 480 = 08:00) for the route table |
 | `POST /routes/{id}/duplicate` `{name?}` | Copies the route: stops, tags, profile, notes and cached line (an imported GPX track too). The copy is named `name`, or "<name> (copy)" without one. 201 with the new route |
 | `POST /routes/{id}/calculate?replace_imported=` | GraphHopper line through the stops in order; caches geometry, distance, time, and `legs` (`[{distance_m, time_s}]`, one per pair of consecutive stops, split at GraphHopper's via-point instructions). Anything that clears the line clears `legs`; an imported GPX track has none. 422 if fewer than 2 stops, 502 if GraphHopper fails |
@@ -172,6 +174,10 @@ start). OR-Tools or VROOM is the planned upgrade when time windows, a return leg
      track as its cached line (`geometry_source = imported`), simplified with Douglas-Peucker to at most
      2,000 points. Re-import matches on name, the same start/end POIs, and length within 2% or 500 m.
 4. The response lists POIs created/matched and each route with `created` or `matched`.
+5. **New POIs are tagged with the file's name**, without folders or extension and lowercased like every
+   tag (`SNAFU_2026.gpx` -> `snafu_2026`), so they land in a folder of their own. POIs that already
+   existed keep their tags. The response's `tag` names it (null when nothing was created). The rally CSV
+   import does the same (`tag_new_pois()` in `services.py`).
 
 ### GPX export
 
@@ -216,7 +222,49 @@ none (November 2026). Not yet ridden: whether a missed shaping point is still sk
 
 ## 5. GraphHopper setup
 
-Files: `graphhopper/config.yml`, `graphhopper/custom_models/fun.json`, `scripts/fetch-osm.sh`.
+Files: `graphhopper/config.yml`, `graphhopper/custom_models/fun.json`, `graphhopper/Dockerfile`,
+`graphhopper/router.sh`.
+
+### Road map regions (`graphhopper/router.sh`, `backend/app/regions.py`)
+
+Routing covers the regions chosen in the app, **joined into one road graph**, so a route can cross from
+one state to the next. GraphHopper loads one graph at a time and imports one OSM file, so:
+
+- The routing image is `israelhikingmap/graphhopper` plus `osmium-tool` (joins extracts) and `jq`, with
+  `router.sh` as its entrypoint. The app is never given access to Docker; the backend and the router share
+  `./data/routing` and talk through files:
+  - `wanted.json` (backend writes): `{requested_at, regions: [{id, name, url}]}`. On its first start the
+    router seeds it from `OSM_URL` / `REGION_NAME` (Georgia by default).
+  - `custom.json` (backend writes): regions added in the app, `[{id, name, url}]`.
+  - `status.json` (router writes): `{state, message, serving, serving_names, wanted, updated_at}`, state
+    one of starting, downloading, merging, building, ready, error. `serving` and `wanted` are region ids,
+    sorted and joined by `+`.
+- The router checks `wanted.json` every 5 s. For a new set it downloads each missing region to
+  `data/osm/<id>-latest.osm.pbf` (via a `.part` file), joins several with `osmium merge` into
+  `data/osm/merged-<ids>.osm.pbf`, and imports the graph into `data/graph-cache/<ids>` (via `<ids>.part`,
+  output in `data/routing/build.log`). **The running server keeps routing on the old graph while the new
+  one builds**; then the server restarts on the new graph (about half a minute without routing). If the new
+  server won't start, the old one is started again. A set built before is reused without a build, so
+  switching back is quick. A failed build is not retried until the user applies again (a new
+  `requested_at`).
+- Region ids must match `^[a-z0-9][a-z0-9-]*$` and URLs `https://….osm.pbf`, checked by both the backend
+  and the router, so nothing odd reaches a file name or a download.
+- Built-in regions are the 50 US states, DC and Puerto Rico at
+  `https://download.geofabrik.de/north-america/us/<slug>-latest.osm.pbf`. Others are added by name and link.
+- Measured (November 2026, 8 cores): Georgia + District of Columbia downloaded, joined and built in about
+  2 minutes; switching back to Georgia alone took about half a minute. The import runs a second JVM next
+  to the server, so a build needs twice `JAVA_OPTS`' heap (8 GB with the default 4 GB). Big sets (several
+  large states) may need more heap; raise `JAVA_OPTS` in `docker-compose.yml`.
+- Old downloads, joined files and graphs are kept (switching back is quick); delete them from
+  `data/osm` and `data/graph-cache` by hand to save disk (root-owned: `sudo`, or `docker compose exec
+  graphhopper rm -rf …`).
+
+API: `GET /regions` returns `{regions: [{id, name, url, custom}], selected: [ids], status}` (status null
+until the router has written one); `PUT /regions` `{selected}` chooses (422 for unknown ids or none);
+`POST /regions/custom` `{name, url}` adds (422 for a bad link or a taken name); `DELETE
+/regions/custom/{id}` removes one added in the app (409 while chosen, or for a built-in one).
+
+### GraphHopper config
 
 - Two profiles, both with contraction hierarchies (`profiles_ch`), none with landmarks:
   - `car`: `custom_model_files: [car.json]` (GraphHopper's built-in car model).
@@ -237,8 +285,8 @@ Config traps found while building it (each one cost a failed start):
 - Set `datareader.file` and `graph.location` explicitly, even though the command line overrides them.
 - `ferry_speed` must be in `graph.encoded_values` for the car model.
 - A custom model JSON must not contain a `description` key.
-- Changing profiles or the custom model requires deleting the graph cache
-  (`data/graph-cache/<region>`) so the graph is rebuilt. These files are owned by root (the container
+- Changing profiles or the custom model requires deleting the graph caches
+  (`data/graph-cache/<ids>`, every set) so the graphs are rebuilt. These files are owned by root (the container
   runs as root), so deleting them needs `sudo`.
 
 ## 6. Frontend
@@ -297,7 +345,20 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
   matching more than one POI, or listed twice (the first is kept); when everything matched the box
   empties. Then Create route in this order makes the route (`matchPoiList()` in `main.ts`).
 - **Import card:** one file field for `.gpx` or a rally `.csv`; a `.csv` name goes to `/rally/import`,
-  anything else to `/gpx/import`, and a dialog reports what was created vs matched.
+  anything else to `/gpx/import`, and a dialog reports what was created vs matched and the folder the
+  new POIs went into (the file's name).
+- **Tags and delete on the selection:** the Selected card (shown in both views) has a tag box that
+  suggests existing tags (the selected POIs' first), **Tag selected** (adds it to every selected POI),
+  **Untag selected** (takes it off those that have it; no confirm, an Undo bar puts it back) and **Delete
+  selected** (one confirm naming the routes that lose stops; permanent). Delete shares `deletePois()` with
+  a folder's delete.
+- **Road map regions card** (last in the sidebar): the router's status line (accent while busy, warning
+  colour on error), the chosen regions with × to take one out, "add a region…" (US states, then "Added by
+  you"), **Apply** (asks first: what will be downloaded and that routing pauses about half a minute; it
+  reads **Try again** after a failed build), **Undo changes**, and **Add your own region…** (name and a
+  `.osm.pbf` link). Changes are kept in the card until Apply. While the router is busy, or hasn't yet
+  noticed a new choice, the card polls `GET /regions` every 5 s. Regions you added and aren't using can
+  be removed from a fold-out list.
 - The sidebar is resizable: drag the handle on its right edge (or focus it and use the arrow keys);
   double-click resets to 340px. Width is clamped to 220px minimum and always leaves the map 300px, and
   is remembered in `localStorage` under `route-camp.sidebar-width`. The handle is hidden on narrow screens.
@@ -343,7 +404,7 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
   `section/pois` or `route/<tag>`; `poi/` keys from earlier versions are dropped on load), wrapped in try/catch because storage can be unavailable.
 - **POIs:** markers on the map (18 px, white ring; selected POIs are orange and numbered by their place in the selection); click
   the map to add a POI (asks for a name); select POIs in a folder (selection order is route order); click a name
-  to fly to it; tag the selected POIs; delete.
+  to fly to it; tag, untag or delete the selected POIs (in the Selected card); delete one.
 - **Map controls** (top left; the labels box is top right): MapLibre's zoom + / − and compass (it shows
   the bearing and tilt, and a click turns the map back to north up and flat; right-drag or ctrl-drag
   rotates and tilts), a **fit** button (⤢) that frames the POIs on the map, so "only" on a folder and
@@ -438,9 +499,8 @@ Files: `frontend/index.html`, `src/main.ts` (app), `src/api.ts` (typed API clien
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OSM_URL` | Geofabrik Georgia extract | Region to download |
-| `OSM_FILE` | `georgia-latest.osm.pbf` | File name in `data/osm` |
-| `REGION_NAME` | `georgia` | Graph-cache folder; change with the region |
+| `OSM_URL` | Geofabrik Georgia extract | The region used on the very first start (later, choose regions in the app) |
+| `REGION_NAME` | `georgia` | That region's id |
 | `MAP_STYLE_URL` | OpenFreeMap liberty | Basemap style |
 | `BACKEND_PORT` | `8080` | Host port (8000 is often taken) |
 | `FRONTEND_PORT` | `5173` | Host port for the app |
@@ -455,16 +515,18 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build # Vite
 docker compose exec backend python -m pytest -q                           # tests
 ```
 
-Data lives in `./data` (git-ignored): `osm/` (extract), `graph-cache/` (GraphHopper), `db/` (SQLite).
+Data lives in `./data` (git-ignored): `osm/` (extracts and joined sets), `graph-cache/` (one GraphHopper
+graph per region set), `routing/` (the region files shared by backend and router), `db/` (SQLite).
 
 ## 8. Tests
 
-`backend/tests`, 59 tests, none need GraphHopper (it is faked): models and cascades, geometry
+`backend/tests`, 78 tests, none need GraphHopper (it is faked): models and cascades, geometry
 (haversine, simplification), GPX parse/build round trip, optimize, the REST API, plans API (totals,
 reorder, tags), track import and re-import de-duplication, shaping-point spacing, budget and round trip, and the
 rally CSV (parsing, header and bad lines, creating, matching "CODE" and "CODE points" names, no
 duplicates on re-import, names/tags/notes kept), and stop time (the default and changing it, a POI's own
-minutes, first and last stops, plan totals). There are no frontend tests; UI checks were
+minutes, first and last stops, plan totals), road map regions (built-in list, choosing, the router's
+status, adding and removing regions) and import tags (the file's name on new POIs only). There are no frontend tests; UI checks were
 done by hand in a browser.
 
 ## 9. Known gaps and next steps
@@ -517,4 +579,6 @@ A sensible order, each step testable on its own:
   added plans UI, track import, de-dup and the nginx build; then in-page dialogs and Clear map. Later
   the rally-route-finder look, the POI table, the ordered Selected card and rally CSV import.
   Then time at each stop: a default for all stops and a POI's own minutes. Then POI folders shown on or
-  hidden from the map. Then "POI" instead of "bonus" everywhere, and map controls.
+  hidden from the map. Then "POI" instead of "bonus" everywhere, and map controls. Then road map regions
+  chosen in the app (several joined), new imported POIs tagged with the file's name, and tag / untag /
+  delete on the selected POIs.
