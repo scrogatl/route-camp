@@ -64,19 +64,21 @@ The database holds the user's own rally POIs, routes, plans and tags.
 - **Never push without the user's go-ahead.** They say "push" when they want it.
 - End commit messages with the `Co-Authored-By:` trailer the session asks for.
 - **Every source file keeps its commit history in its license header**, newest first, inside the
-  `BEGIN LICENSE HEADER` / `END LICENSE HEADER` block, in the file's own comment style (`#`, `//`, or
-  indented inside `<!-- -->` in HTML):
+  `BEGIN LICENSE HEADER` / `END LICENSE HEADER` block, in the file's own comment style (`#`, `//`, ` *`
+  in CSS, or indented inside `<!-- -->` in HTML). Each commit adds its own line, without a hash, to every
+  file it changes, in that same commit:
 
   ```
-  # Commit history (date time tz | author <email> | commit | message):
-  #   2026-11-06 15:54:21 -0500 | Scott Rogers <scott@scottandrewrogers.com> | 431d1ad | Garmin trip marks on GPX export, GPX without the track, MyRoute-app Lock Route note
-  #   2026-11-05 15:57:09 -0500 | Scott Rogers <scott@scottandrewrogers.com> | 5f93c30 | Export Garmin shaping points along the route line
+  # Commit history (date time tz | author <email> | message):
+  #   2026-11-29 10:15:02 -0500 | Scott Rogers <scott@scottandrewrogers.com> | POI icons: choose an icon per POI
+  #   2026-11-06 15:54:21 -0500 | Scott Rogers <scott@scottandrewrogers.com> | 431d1ad | Garmin trip marks on GPX export
   ```
 
-  One line per commit that changed the file: `git log --date=iso --format='%ad | %an <%ae> | %h | %s' -- <file>`.
-  A commit can't hold its own hash, so in each commit bring the history of every file it changes up to
-  date with all earlier commits; the commit's own line goes in with the next change to that file. A new
-  file gets the full header with an empty history (just the `Commit history` line).
+  The date is the time of committing (`date '+%Y-%m-%d %H:%M:%S %z'`), the author is the git user
+  (`git config user.name` / `user.email`), and the message is the commit's first line. Older lines keep
+  their hashes and are left as they are; files missing older lines are not backfilled. Put the heading
+  line in the new form (`date time tz | author <email> | message`) when adding to a file. A new file gets
+  the full header with its first line.
 
 ## Writing
 
